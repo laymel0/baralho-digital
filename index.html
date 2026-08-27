@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Roleta Bíblica de Tesouros</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="background-glow"></div>
+
+  <main class="app">
+    <header class="topbar">
+      <div>
+        <span class="badge">✨ Jogo presencial</span>
+        <h1>BARALHO BÍBLICO DIGITAL : A Busca Pelas Joias </h1>
+        
+
+<p>Descubra personagens bíblicos, conquiste joias espirituais e embarque em uma emocionante aventura de aprendizado.</p>      </div>
+
+      <div class="topbar-actions">
+        <button id="soundToggleBtn" class="sound-toggle-btn" type="button" aria-label="Alternar som">🔊</button>
+        <button id="newGameTopBtn" class="ghost-btn hidden">Nova partida</button>
+      </div>
+    </header>
+
+    <section id="resumeBox" class="resume-box hidden">
+      <div>
+        <strong>💾 Partida encontrada</strong>
+        <p>Deseja continuar de onde parou?</p>
+      </div>
+      <div class="row-actions">
+        <button id="resumeBtn" class="primary-btn small">Continuar partida</button>
+        <button id="discardSaveBtn" class="secondary-btn small">Nova partida</button>
+      </div>
+    </section>
+
+    <section id="setupScreen" class="setup-grid">
+      <div class="panel setup-panel">
+        <h2>⚙️ Configuração da partida</h2>
+        <p class="muted">Adicione os participantes e escolha a meta.</p>
+
+        <div class="field-block">
+          <label>Meta da partida</label>
+          <div class="target-grid">
+            <button class="target-card selected" data-target="500">
+              <span class="target-icon">🏆</span>
+              <strong>500</strong>
+              <small>joias para vencer</small>
+            </button>
+            <button class="target-card" data-target="1000">
+              <span class="target-icon">👑</span>
+              <strong>1000</strong>
+              <small>joias para vencer</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="field-block">
+          <label for="participantInput">Nome do participante</label>
+          <div class="input-row">
+            <input id="participantInput" type="text" placeholder="Ex: Layane" autocomplete="off" />
+            <button id="addParticipantBtn" class="icon-btn" type="button">+</button>
+          </div>
+        </div>
+
+        <div id="participantsSetupList" class="setup-list"></div>
+
+        <p id="setupMessage" class="message"></p>
+
+        <button id="startGameBtn" class="primary-btn full" type="button">Começar jogo</button>
+      </div>
+    </section>
+
+    <section id="gameScreen" class="game-grid hidden">
+      <aside class="panel ranking-panel">
+        <div class="panel-title">
+          <h2>🏆 Ranking</h2>
+          <span id="targetLabel">Meta 500</span>
+        </div>
+        <div id="rankingList" class="ranking-list"></div>
+        <span id="progressLabel" class="progress-label"></span>
+      </aside>
+
+      <section class="panel center-panel">
+        <div class="round-status">
+          <div class="treasure-box">
+            <span>Tesouro Perdido</span>
+            <strong id="lostTreasureLabel">💎 0</strong>
+          </div>
+
+          <div class="current-round-box">
+            <span>Rodada atual</span>
+            <strong id="currentRoundLabel">—</strong>
+          </div>
+        </div>
+
+        <p id="gameMessage" class="game-message">Gire a roleta para começar.</p>
+
+        <div class="wheel-area">
+          <div class="pointer"></div>
+
+          <div id="wheel" class="wheel" aria-label="Roleta do jogo">
+            <div id="wheelLabels" class="wheel-labels"></div>
+            <button id="spinBtn" class="spin-center" type="button">GIRAR</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel round-panel">
+        <div class="panel-title">
+          <h2>📜 Rodada</h2>
+          <span>Dicas e controle</span>
+        </div>
+
+        <div id="questionPanel" class="question-panel idle">
+          <p>Empurre a roleta ou clique em GIRAR para iniciar uma rodada.</p>
+        </div>
+      </aside>
+    </section>
+
+    <section id="winnerOverlay" class="winner-overlay hidden">
+      <div class="confetti"></div>
+      <div class="winner-card">
+        <div class="winner-crown">👑</div>
+        <h2 id="winnerName">Vencedor</h2>
+        <h3>Parabéns!</h3>
+        <p id="winnerText">Você completou o baú de tesouros!</p>
+        <button id="winnerNewGameBtn" class="primary-btn" type="button">Nova partida</button>
+      </div>
+    </section>
+  </main>
+
+ <script src="script.js"></script>
+ 
+<footer class="game-credit">
+  © 2026 DevLay • Todos os direitos reservados • Contato: laayanemelo@gmail.com
+</footer>
+
+</body>
+</html>
