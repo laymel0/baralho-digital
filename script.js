@@ -1,4 +1,6 @@
 const STORAGE_KEY = "roleta-biblica-tesouros-v2";
+const USED_CHARACTERS_KEY = "roleta-biblica-personagens-usados";
+const SOUND_PREF_KEY = "roleta-biblica-som";
 
 const WHEELS = {
   500: [
@@ -30,6 +32,149 @@ const WHEELS = {
     { type: "points", label: "50", value: 50 },
   ],
 };
+
+/* ==========================================================================
+   SISTEMA DE SOM (Web Audio API)
+   Sons gerados por código, sem precisar de nenhum arquivo de áudio externo.
+   Isso evita problemas de hospedagem/CORS e mantém o jogo funcionando
+   mesmo offline, direto do index.html.
+   ========================================================================== */
+const SoundSystem = (() => {
+  let ctx = null;
+  let enabled = true;
+
+  try {
+    const saved = localStorage.getItem(SOUND_PREF_KEY);
+    if (saved !== null) enabled = saved === "1";
+  } catch {
+    // localStorage indisponível: mantém o som ligado por padrão nesta sessão.
+  }
+
+  function getContext() {
+    if (!ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      ctx = new AudioCtx();
+    }
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    return ctx;
+  }
+
+  function tone({ freq = 440, duration = 0.12, type = "sine", gain = 0.18, delay = 0, glideTo = null }) {
+    if (!enabled) return;
+    const audioCtx = getContext();
+    if (!audioCtx) return;
+
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+    if (glideTo) {
+      osc.frequency.exponentialRampToValueAtTime(
+        glideTo,
+        audioCtx.currentTime + delay + duration,
+      );
+    }
+
+    gainNode.gain.setValueAtTime(0, audioCtx.currentTime + delay);
+    gainNode.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + delay + 0.008);
+    gainNode.gain.exponentialRampToValueAtTime(
+      0.0001,
+      audioCtx.currentTime + delay + duration,
+    );
+
+    osc.connect(gainNode).connect(audioCtx.destination);
+    osc.start(audioCtx.currentTime + delay);
+    osc.stop(audioCtx.currentTime + delay + duration + 0.02);
+  }
+
+  function tick(delay = 0, pitch = 1200) {
+    if (!enabled) return;
+    const audioCtx = getContext();
+    if (!audioCtx) return;
+
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(pitch, audioCtx.currentTime + delay);
+
+    gainNode.gain.setValueAtTime(0, audioCtx.currentTime + delay);
+    gainNode.gain.linearRampToValueAtTime(0.12, audioCtx.currentTime + delay + 0.003);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + delay + 0.045);
+
+    osc.connect(gainNode).connect(audioCtx.destination);
+    osc.start(audioCtx.currentTime + delay);
+    osc.stop(audioCtx.currentTime + delay + 0.05);
+  }
+
+  return {
+    isEnabled: () => enabled,
+
+    toggle() {
+      enabled = !enabled;
+      try {
+        localStorage.setItem(SOUND_PREF_KEY, enabled ? "1" : "0");
+      } catch {
+        // Preferência de som não pôde ser salva; continua valendo só nesta sessão.
+      }
+      return enabled;
+    },
+
+    // Roleta girando: "tec-tec-tec" que desacelera, imitando o ponteiro
+    // passando pelas fatias, terminando bem no instante em que a roleta para.
+    playSpin(totalDurationMs) {
+      if (!enabled) return;
+      const totalSeconds = totalDurationMs / 1000;
+      const totalTicks = 26;
+      let elapsed = 0;
+
+      for (let i = 0; i < totalTicks; i++) {
+        // Progressão que começa rápida e desacelera até o fim (easing quadrático).
+        const progress = i / (totalTicks - 1);
+        const eased = 1 - Math.pow(1 - progress, 2.2);
+        const timeAt = eased * totalSeconds;
+        tick(timeAt, 900 + Math.random() * 200);
+      }
+    },
+
+    playHint() {
+      tone({ freq: 520, duration: 0.1, type: "triangle", gain: 0.14 });
+      tone({ freq: 780, duration: 0.14, type: "triangle", gain: 0.12, delay: 0.06 });
+    },
+
+    playReveal() {
+      tone({ freq: 440, duration: 0.16, type: "sine", gain: 0.16 });
+      tone({ freq: 660, duration: 0.18, type: "sine", gain: 0.15, delay: 0.09 });
+      tone({ freq: 880, duration: 0.24, type: "sine", gain: 0.14, delay: 0.18 });
+    },
+
+    playCorrect() {
+      tone({ freq: 523, duration: 0.12, type: "triangle", gain: 0.16 });
+      tone({ freq: 659, duration: 0.12, type: "triangle", gain: 0.16, delay: 0.09 });
+      tone({ freq: 784, duration: 0.28, type: "triangle", gain: 0.18, delay: 0.18 });
+    },
+
+    playTransfer() {
+      tone({ freq: 700, duration: 0.22, type: "sawtooth", gain: 0.1, glideTo: 420 });
+    },
+
+    playNothing() {
+      tone({ freq: 300, duration: 0.22, type: "sine", gain: 0.13, glideTo: 180 });
+    },
+
+    playClick() {
+      tone({ freq: 620, duration: 0.06, type: "square", gain: 0.08 });
+    },
+
+    playWin() {
+      [523, 659, 784, 1046].forEach((freq, i) => {
+        tone({ freq, duration: 0.3, type: "triangle", gain: 0.17, delay: i * 0.12 });
+      });
+    },
+  };
+})();
 
 const QUESTION_BANK = [
   {
@@ -2258,6 +2403,8 @@ const winnerOverlay = $("winnerOverlay");
 const winnerText = $("winnerText");
 const winnerName = $("winnerName");
 const newGameTopBtn = $("newGameTopBtn");
+const soundToggleBtn = $("soundToggleBtn");
+const progressLabel = $("progressLabel");
 
 function getInitialState() {
   return {
@@ -2267,7 +2414,6 @@ function getInitialState() {
     currentQuestion: null,
     currentSegment: null,
     revealedHints: 0,
-    usedQuestionIds: [],
     lastQuestionId: null,
     lastRevealedAnswer: null,
     answerVisibleAfterRound: false,
@@ -2286,14 +2432,43 @@ function uid() {
   return "p-" + Math.random().toString(36).slice(2) + Date.now();
 }
 
+/* ==========================================================================
+   PERSISTÊNCIA (com proteção contra falhas de localStorage: modo anônimo,
+   navegadores antigos, ou armazenamento cheio não devem quebrar o jogo).
+   ========================================================================== */
+function safeGetItem(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeSetItem(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeRemoveItem(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Nada a fazer: se não foi possível gravar, também não há o que remover.
+  }
+}
+
 function saveGame() {
   if (state.screen === "game" || state.participants.length > 0) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    safeSetItem(STORAGE_KEY, JSON.stringify(state));
   }
 }
 
 function loadGame() {
-  const saved = localStorage.getItem(STORAGE_KEY);
+  const saved = safeGetItem(STORAGE_KEY);
   if (!saved) return false;
 
   try {
@@ -2305,7 +2480,7 @@ function loadGame() {
     renderAll();
     return true;
   } catch {
-    localStorage.removeItem(STORAGE_KEY);
+    safeRemoveItem(STORAGE_KEY);
     return false;
   }
 }
@@ -2317,9 +2492,6 @@ function normalizeLoadedState(savedState) {
     participants: Array.isArray(savedState.participants)
       ? savedState.participants
       : [],
-    usedQuestionIds: Array.isArray(savedState.usedQuestionIds)
-      ? savedState.usedQuestionIds
-      : [],
     roundStatus: savedState.winner
       ? "finished"
       : savedState.roundStatus || "idle",
@@ -2327,7 +2499,35 @@ function normalizeLoadedState(savedState) {
 }
 
 function clearSave() {
-  localStorage.removeItem(STORAGE_KEY);
+  safeRemoveItem(STORAGE_KEY);
+}
+
+/* ==========================================================================
+   PERSONAGENS JÁ USADOS (separado do estado da partida de propósito).
+   Isso é o que garante que os personagens NUNCA se repitam entre partidas
+   diferentes — só quando os 200 já tiverem aparecido é que o ciclo reinicia.
+   ========================================================================== */
+function loadUsedCharacters() {
+  const raw = safeGetItem(USED_CHARACTERS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUsedCharacters(ids) {
+  safeSetItem(USED_CHARACTERS_KEY, JSON.stringify(ids));
+}
+
+function markCharacterUsed(id) {
+  const used = loadUsedCharacters();
+  if (!used.includes(id)) {
+    used.push(id);
+    saveUsedCharacters(used);
+  }
 }
 
 function showMessage(text) {
@@ -2344,6 +2544,7 @@ function renderAll() {
   renderRanking();
   renderRoundInfo();
   renderQuestionPanel();
+  renderProgress();
   saveGame();
 }
 
@@ -2363,6 +2564,13 @@ function renderTargetCards() {
   });
 }
 
+function renderProgress() {
+  if (!progressLabel) return;
+  const used = loadUsedCharacters().length;
+  const total = QUESTION_BANK.length;
+  progressLabel.textContent = `${used}/${total} personagens revelados no ciclo`;
+}
+
 function renderSetupParticipants() {
   participantsSetupList.innerHTML = "";
 
@@ -2371,13 +2579,14 @@ function renderSetupParticipants() {
     item.className = "setup-person";
     item.innerHTML = `
       <strong>${index + 1}. ${escapeHtml(participant.name)}</strong>
-      <button class="remove-btn" type="button">remover</button>
+      <button class="remove-btn" type="button" aria-label="Remover ${escapeHtml(participant.name)}">remover</button>
     `;
 
     item.querySelector("button").addEventListener("click", () => {
       state.participants = state.participants.filter(
         (p) => p.id !== participant.id,
       );
+      SoundSystem.playClick();
       renderAll();
     });
 
@@ -2385,6 +2594,17 @@ function renderSetupParticipants() {
   });
 }
 
+/* ==========================================================================
+   ROLETA
+   Correção importante: os rótulos de texto ("Transferir Tesouro" e
+   "Recuperar Tesouro Perdido") não recebem mais tamanho/largura fixos em
+   pixels via JavaScript. Antes isso ignorava todo o CSS responsivo e fazia
+   esses dois rótulos ficarem do mesmo tamanho absoluto em qualquer tela —
+   gigantes e cortando uns aos outros no celular, e pequenos demais
+   perto da roleta grande na TV. Agora tudo é controlado só pelo CSS
+   (classes .wheel-number / .wheel-text com clamp()), que já escala
+   corretamente para qualquer tamanho de tela.
+   ========================================================================== */
 function renderWheel() {
   const items = WHEELS[state.target];
   const segmentAngle = 360 / items.length;
@@ -2403,26 +2623,17 @@ function renderWheel() {
 
   const wheelSize = wheel.clientWidth || 620;
   const radius = Math.max(0, wheelSize * 0.33);
-  
-items.forEach((item, index) => {
-  const label = document.createElement("div");
-  label.className = "wheel-label";
 
-//----------------------------TAMANHO DA FONTE DA ROLETA-----------------------------------------
-  if (item.type === "points") {
-    label.classList.add("wheel-number");
-  } else {
-    label.classList.add("wheel-text");
-    label.style.fontSize = "18px";
-    label.style.width = "150px";
-    label.style.marginLeft = "-75px";
-  }
+  items.forEach((item, index) => {
+    const label = document.createElement("div");
+    label.className =
+      item.type === "points" ? "wheel-label wheel-number" : "wheel-label wheel-text";
 
-  const angle = index * segmentAngle + segmentAngle / 2;
-  label.style.transform = `rotate(${angle}deg) translateY(-${radius}px) rotate(90deg)`;
-  label.textContent = item.label;
-  wheelLabels.appendChild(label);
-});
+    const angle = index * segmentAngle + segmentAngle / 2;
+    label.style.transform = `rotate(${angle}deg) translateY(-${radius}px) rotate(90deg)`;
+    label.textContent = item.label;
+    wheelLabels.appendChild(label);
+  });
 }
 
 function getSegmentColor(item, index) {
@@ -2503,7 +2714,8 @@ function renderQuestionPanel() {
             state.answerVisibleAfterRound
               ? `<div class="hint-card">
                   <small>Personagem revelado</small>
-<strong>${escapeHtml(state.lastRevealedAnswer)}</strong>                 </div>`
+                  <strong>${escapeHtml(state.lastRevealedAnswer)}</strong>
+                 </div>`
               : `<button id="revealAnswerBtn" class="secondary-btn full" type="button">
                    Revelar personagem
                  </button>`
@@ -2652,6 +2864,11 @@ function addParticipant() {
     return;
   }
 
+  if (name.length > 30) {
+    showMessage("Use um nome com até 30 caracteres.");
+    return;
+  }
+
   const exists = state.participants.some(
     (p) => p.name.toLowerCase() === name.toLowerCase(),
   );
@@ -2663,6 +2880,7 @@ function addParticipant() {
   state.participants.push({ id: uid(), name, score: 0 });
   participantInput.value = "";
   showMessage("");
+  SoundSystem.playClick();
   renderAll();
 }
 
@@ -2720,13 +2938,17 @@ function spinWheel(force = 1) {
   const finalRotation = currentRotation + spins * 360 + correction;
 
   currentRotation = finalRotation;
+  wheel.classList.add("spinning");
   wheel.style.transition = "transform 3.8s cubic-bezier(.12,.78,.08,1)";
   wheel.style.transform = `rotate(${currentRotation}deg)`;
   state.message = "A roleta está girando...";
   renderRoundInfo();
 
+  SoundSystem.playSpin(3800);
+
   setTimeout(() => {
     spinning = false;
+    wheel.classList.remove("spinning");
     handleSegment(selectedSegment);
   }, 3900);
 }
@@ -2755,6 +2977,7 @@ function handleSegment(segment) {
     state.revealedHints = 1;
     state.roundStatus = "question";
     state.message = `Rodada especial: quem acertar recupera ${recoverValue} joias do Tesouro Perdido.`;
+    SoundSystem.playHint();
     renderAll();
     return;
   }
@@ -2768,17 +2991,28 @@ function handleSegment(segment) {
     segment.type === "transfer"
       ? "Rodada especial: Transferir Tesouro."
       : `Rodada valendo ${segment.value} joias.`;
+  SoundSystem.playHint();
   renderAll();
 }
 
+/* ==========================================================================
+   Sorteio de personagem: agora consulta a lista PERSISTENTE de personagens
+   já usados (localStorage), não mais uma lista que era zerada a cada
+   "Novo Jogo". Isso é o que garante que os 200 personagens só se repetem
+   depois que TODOS já apareceram, mesmo em partidas diferentes.
+   ========================================================================== */
 function pickQuestion() {
-  let available = QUESTION_BANK.filter((q) => {
-    return (
-      !state.usedQuestionIds.includes(q.id) && q.id !== state.lastQuestionId
-    );
-  });
+  const used = loadUsedCharacters();
+
+  let available = QUESTION_BANK.filter(
+    (q) => !used.includes(q.id) && q.id !== state.lastQuestionId,
+  );
 
   if (available.length === 0) {
+    // Ciclo completo: todos os personagens já apareceram ao menos uma vez.
+    // Reinicia a lista de usados e recomeça um novo ciclo.
+    saveUsedCharacters([]);
+    state.message = "✨ Todos os personagens já apareceram! Um novo ciclo começou.";
     available = QUESTION_BANK.filter((q) => q.id !== state.lastQuestionId);
   }
 
@@ -2793,6 +3027,7 @@ function revealNextHint() {
   if (!state.currentQuestion) return;
   state.revealedHints = Math.min(5, state.revealedHints + 1);
   state.message = `Dica ${state.revealedHints} revelada.`;
+  SoundSystem.playHint();
   renderAll();
 }
 
@@ -2801,6 +3036,7 @@ function revealAnswer() {
     state.lastRevealedAnswer = state.currentQuestion.answer;
     state.answerVisibleAfterRound = true;
     state.message = `Resposta: ${state.currentQuestion.answer}`;
+    SoundSystem.playReveal();
     renderAll();
     return;
   }
@@ -2808,6 +3044,7 @@ function revealAnswer() {
   if (state.lastRevealedAnswer) {
     state.answerVisibleAfterRound = true;
     state.message = `Resposta: ${state.lastRevealedAnswer}`;
+    SoundSystem.playReveal();
     renderAll();
     return;
   }
@@ -2816,14 +3053,12 @@ function revealAnswer() {
 function repeatedQuestion() {
   if (!state.currentSegment) return;
 
+  const used = loadUsedCharacters();
   const oldId = state.currentQuestion ? state.currentQuestion.id : null;
-  let available = QUESTION_BANK.filter((q) => {
-    return (
-      q.id !== oldId &&
-      q.id !== state.lastQuestionId &&
-      !state.usedQuestionIds.includes(q.id)
-    );
-  });
+
+  let available = QUESTION_BANK.filter(
+    (q) => q.id !== oldId && q.id !== state.lastQuestionId && !used.includes(q.id),
+  );
 
   if (available.length === 0) {
     available = QUESTION_BANK.filter((q) => q.id !== oldId);
@@ -2839,6 +3074,7 @@ function repeatedQuestion() {
   state.lastRevealedAnswer = null;
   state.answerVisibleAfterRound = false;
   state.message = "Pergunta trocada. O valor da rodada foi mantido.";
+  SoundSystem.playClick();
   renderAll();
 }
 
@@ -2856,6 +3092,7 @@ function awardTo(participantId) {
     state.transferWinnerId = participantId;
     state.roundStatus = "transfer";
     state.message = `Escolha um participante para Transferir Tesouro para ${participant.name}.`;
+    SoundSystem.playTransfer();
     renderAll();
     return;
   }
@@ -2870,6 +3107,7 @@ function awardTo(participantId) {
   const participantName = participant.name;
   finishQuestion();
   state.message = `${participantName} recebeu ${value} joias.`;
+  SoundSystem.playCorrect();
   animateGemFly();
   checkWinner();
   renderAll();
@@ -2904,6 +3142,7 @@ function transferFrom(targetId) {
       ? `${amount} joias foram transferidas de ${targetName} para ${receiverName}.`
       : `${targetName} não tinha joias para transferir.`;
 
+  SoundSystem.playCorrect();
   animateGemFly();
   checkWinner();
   renderAll();
@@ -2930,14 +3169,13 @@ function nobodyGotIt() {
       ? `${added} joias foram para o Tesouro Perdido. Você ainda pode revelar o personagem.`
       : "Rodada encerrada. Você ainda pode revelar o personagem.";
 
+  SoundSystem.playNothing();
   renderAll();
 }
 
 function finishQuestion() {
   if (state.currentQuestion) {
-    if (!state.usedQuestionIds.includes(state.currentQuestion.id)) {
-      state.usedQuestionIds.push(state.currentQuestion.id);
-    }
+    markCharacterUsed(state.currentQuestion.id);
     state.lastQuestionId = state.currentQuestion.id;
   }
 
@@ -2957,6 +3195,7 @@ function checkWinner() {
   winnerName.textContent = winner.name;
   winnerText.textContent = `Você completou o baú de tesouros com ${winner.score} joias!`;
   winnerOverlay.classList.remove("hidden");
+  SoundSystem.playWin();
   createConfetti();
 }
 
@@ -2965,6 +3204,9 @@ function getRanking() {
 }
 
 function newGame() {
+  // Importante: NÃO apagamos a lista de personagens já usados aqui.
+  // Ela só é reiniciada dentro de pickQuestion(), quando o ciclo de 200
+  // personagens se esgota. "Novo jogo" reinicia só o placar da partida.
   state = getInitialState();
   currentRotation = 0;
   spinning = false;
@@ -3005,6 +3247,7 @@ function animateGemFly() {
 
 function createConfetti() {
   const confettiBox = document.querySelector(".confetti");
+  if (!confettiBox) return;
   confettiBox.innerHTML = "";
 
   const colors = ["#f0cb74", "#5eead4", "#ffffff", "#2563eb", "#ffd76a"];
@@ -3028,9 +3271,18 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function updateSoundButton() {
+  if (!soundToggleBtn) return;
+  const on = SoundSystem.isEnabled();
+  soundToggleBtn.textContent = on ? "🔊" : "🔇";
+  soundToggleBtn.setAttribute("aria-label", on ? "Desativar som" : "Ativar som");
+  soundToggleBtn.classList.toggle("muted", !on);
+}
+
 document.querySelectorAll(".target-card").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.target = Number(btn.dataset.target);
+    SoundSystem.playClick();
     renderAll();
   });
 });
@@ -3057,6 +3309,14 @@ $("resumeBtn").addEventListener("click", () => {
 });
 
 $("discardSaveBtn").addEventListener("click", newGame);
+
+if (soundToggleBtn) {
+  soundToggleBtn.addEventListener("click", () => {
+    SoundSystem.toggle();
+    updateSoundButton();
+    SoundSystem.playClick();
+  });
+}
 
 wheel.addEventListener("pointerdown", (event) => {
   if (event.target.id === "spinBtn") return;
@@ -3092,9 +3352,10 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("load", () => {
-  if (localStorage.getItem(STORAGE_KEY)) {
+  if (safeGetItem(STORAGE_KEY)) {
     resumeBox.classList.remove("hidden");
   }
 
+  updateSoundButton();
   renderAll();
 });
