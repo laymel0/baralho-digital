@@ -1,6 +1,4 @@
 const STORAGE_KEY = "roleta-biblica-tesouros-v2";
-const USED_CHARACTERS_KEY = "roleta-biblica-personagens-usados";
-const SOUND_PREF_KEY = "roleta-biblica-som";
 
 const WHEELS = {
   500: [
@@ -33,2351 +31,2452 @@ const WHEELS = {
   ],
 };
 
-/* ==========================================================================
-   SISTEMA DE SOM (Web Audio API)
-   Sons gerados por código, sem precisar de nenhum arquivo de áudio externo.
-   Isso evita problemas de hospedagem/CORS e mantém o jogo funcionando
-   mesmo offline, direto do index.html.
-   ========================================================================== */
-const SoundSystem = (() => {
-  let ctx = null;
-  let enabled = true;
-
-  try {
-    const saved = localStorage.getItem(SOUND_PREF_KEY);
-    if (saved !== null) enabled = saved === "1";
-  } catch {
-    // localStorage indisponível: mantém o som ligado por padrão nesta sessão.
-  }
-
-  function getContext() {
-    if (!ctx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return null;
-      ctx = new AudioCtx();
-    }
-    if (ctx.state === "suspended") {
-      ctx.resume().catch(() => {});
-    }
-    return ctx;
-  }
-
-  function tone({ freq = 440, duration = 0.12, type = "sine", gain = 0.18, delay = 0, glideTo = null }) {
-    if (!enabled) return;
-    const audioCtx = getContext();
-    if (!audioCtx) return;
-
-    const osc = audioCtx.createOscillator();
-    const gainNode = audioCtx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
-    if (glideTo) {
-      osc.frequency.exponentialRampToValueAtTime(
-        glideTo,
-        audioCtx.currentTime + delay + duration,
-      );
-    }
-
-    gainNode.gain.setValueAtTime(0, audioCtx.currentTime + delay);
-    gainNode.gain.linearRampToValueAtTime(gain, audioCtx.currentTime + delay + 0.008);
-    gainNode.gain.exponentialRampToValueAtTime(
-      0.0001,
-      audioCtx.currentTime + delay + duration,
-    );
-
-    osc.connect(gainNode).connect(audioCtx.destination);
-    osc.start(audioCtx.currentTime + delay);
-    osc.stop(audioCtx.currentTime + delay + duration + 0.02);
-  }
-
-  function tick(delay = 0, pitch = 1200) {
-    if (!enabled) return;
-    const audioCtx = getContext();
-    if (!audioCtx) return;
-
-    const osc = audioCtx.createOscillator();
-    const gainNode = audioCtx.createGain();
-    osc.type = "square";
-    osc.frequency.setValueAtTime(pitch, audioCtx.currentTime + delay);
-
-    gainNode.gain.setValueAtTime(0, audioCtx.currentTime + delay);
-    gainNode.gain.linearRampToValueAtTime(0.12, audioCtx.currentTime + delay + 0.003);
-    gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + delay + 0.045);
-
-    osc.connect(gainNode).connect(audioCtx.destination);
-    osc.start(audioCtx.currentTime + delay);
-    osc.stop(audioCtx.currentTime + delay + 0.05);
-  }
-
-  return {
-    isEnabled: () => enabled,
-
-    toggle() {
-      enabled = !enabled;
-      try {
-        localStorage.setItem(SOUND_PREF_KEY, enabled ? "1" : "0");
-      } catch {
-        // Preferência de som não pôde ser salva; continua valendo só nesta sessão.
-      }
-      return enabled;
-    },
-
-    // Roleta girando: "tec-tec-tec" que desacelera, imitando o ponteiro
-    // passando pelas fatias, terminando bem no instante em que a roleta para.
-    playSpin(totalDurationMs) {
-      if (!enabled) return;
-      const totalSeconds = totalDurationMs / 1000;
-      const totalTicks = 26;
-      let elapsed = 0;
-
-      for (let i = 0; i < totalTicks; i++) {
-        // Progressão que começa rápida e desacelera até o fim (easing quadrático).
-        const progress = i / (totalTicks - 1);
-        const eased = 1 - Math.pow(1 - progress, 2.2);
-        const timeAt = eased * totalSeconds;
-        tick(timeAt, 900 + Math.random() * 200);
-      }
-    },
-
-    playHint() {
-      tone({ freq: 520, duration: 0.1, type: "triangle", gain: 0.14 });
-      tone({ freq: 780, duration: 0.14, type: "triangle", gain: 0.12, delay: 0.06 });
-    },
-
-    playReveal() {
-      tone({ freq: 440, duration: 0.16, type: "sine", gain: 0.16 });
-      tone({ freq: 660, duration: 0.18, type: "sine", gain: 0.15, delay: 0.09 });
-      tone({ freq: 880, duration: 0.24, type: "sine", gain: 0.14, delay: 0.18 });
-    },
-
-    playCorrect() {
-      tone({ freq: 523, duration: 0.12, type: "triangle", gain: 0.16 });
-      tone({ freq: 659, duration: 0.12, type: "triangle", gain: 0.16, delay: 0.09 });
-      tone({ freq: 784, duration: 0.28, type: "triangle", gain: 0.18, delay: 0.18 });
-    },
-
-    playTransfer() {
-      tone({ freq: 700, duration: 0.22, type: "sawtooth", gain: 0.1, glideTo: 420 });
-    },
-
-    playNothing() {
-      tone({ freq: 300, duration: 0.22, type: "sine", gain: 0.13, glideTo: 180 });
-    },
-
-    playClick() {
-      tone({ freq: 620, duration: 0.06, type: "square", gain: 0.08 });
-    },
-
-    playWin() {
-      [523, 659, 784, 1046].forEach((freq, i) => {
-        tone({ freq, duration: 0.3, type: "triangle", gain: 0.17, delay: i * 0.12 });
-      });
-    },
-  };
-})();
-
 const QUESTION_BANK = [
-  {
-    id: "adao",
-    answer: "Adão",
-    hints: [
-      "DICA 1: Ninguém existia antes dele.",
-      "DICA 2: Deu nome a cada animal, um por um.",
-      "DICA 3: Dormiu, e uma parte do seu corpo virou outra pessoa.",
-      "DICA 4: Comeu de uma árvore proibida depois de ouvir a esposa.",
-      "DICA 5: Foi o primeiro homem, feito do pó da terra. — Gênesis 2:7.",
-    ],
-  },
-  {
-    id: "eva",
-    answer: "Eva",
-    hints: [
-      "DICA 1: Não teve pai nem mãe.",
-      "DICA 2: Uma serpente falou com ela e mudou tudo.",
-      "DICA 3: Achou o fruto bonito antes de prová-lo.",
-      "DICA 4: Deu o fruto proibido ao marido.",
-      "DICA 5: Foi a primeira mãe de toda a humanidade. — Gênesis 3:20.",
-    ],
-  },
-  {
-    id: "abel",
-    answer: "Abel",
-    hints: [
-      "DICA 1: Cuidava de ovelhas.",
-      "DICA 2: A oferta dele agradou a Deus; a do irmão, não.",
-      "DICA 3: O irmão ficou com muita raiva por isso.",
-      "DICA 4: Foi morto pelo próprio irmão.",
-      "DICA 5: Foi morto por Caim, por inveja. — Gênesis 4:8.",
-    ],
-  },
-  {
-    id: "caim",
-    answer: "Caim",
-    hints: [
-      "DICA 1: Trabalhava plantando na terra.",
-      "DICA 2: Ficou com muita raiva quando sua oferta não foi aceita.",
-      "DICA 3: Deus o avisou para controlar a raiva, mas ele não ouviu.",
-      "DICA 4: Chamou o irmão para ir ao campo com ele.",
-      "DICA 5: Matou o próprio irmão, Abel, por inveja. — Gênesis 4:8.",
-    ],
-  },
-  {
-    id: "enoque",
-    answer: "Enoque",
-    hints: [
-      "DICA 1: Um dia, ele simplesmente sumiu da Terra.",
-      "DICA 2: Não morreu como as outras pessoas.",
-      "DICA 3: Era bisavô do homem que construiria uma arca.",
-      "DICA 4: Falou abertamente contra a maldade ao seu redor.",
-      "DICA 5: Foi levado por Jeová antes de completar mil anos. — Gênesis 5:24.",
-    ],
-  },
-  {
-    id: "noe",
-    answer: "Noé",
-    hints: [
-      "DICA 1: Construiu algo enorme que ninguém achava necessário.",
-      "DICA 2: Quase ninguém acreditou no que ele falava.",
-      "DICA 3: Colocou animais dentro de uma grande construção de madeira.",
-      "DICA 4: Ficou dentro dela por mais de um ano.",
-      "DICA 5: Sobreviveu ao Dilúvio com apenas mais sete pessoas. — Gênesis 7:13.",
-    ],
-  },
-  {
-    id: "sem",
-    answer: "Sem",
-    hints: [
-      "DICA 1: Viu o mundo inteiro ser destruído pela água.",
-      "DICA 2: Era um dos três filhos de um homem fiel.",
-      "DICA 3: Cobriu a nudez do pai sem olhar para ele.",
-      "DICA 4: Dele viria, séculos depois, o povo hebreu.",
-      "DICA 5: Era filho de Noé e sobreviveu ao Dilúvio. — Gênesis 5:32.",
-    ],
-  },
-  {
-    id: "abraao",
-    answer: "Abraão",
-    hints: [
-      "DICA 1: Deixou sua cidade e sua família para morar em tendas.",
-      "DICA 2: Deus prometeu que ele teria filhos como as estrelas do céu.",
-      "DICA 3: Amarrou o próprio filho num altar, pronto para sacrificá-lo.",
-      "DICA 4: Um anjo teve que gritar seu nome duas vezes para pará-lo.",
-      "DICA 5: É chamado de exemplo de fé para todos. — Romanos 4:11, 12.",
-    ],
-  },
-  {
-    id: "sara",
-    answer: "Sara",
-    hints: [
-      "DICA 1: Riu escondida ao ouvir uma notícia difícil de acreditar.",
-      "DICA 2: Antes tinha outro nome, que Deus depois mudou.",
-      "DICA 3: Sugeriu que o marido tivesse um filho com a serva dela.",
-      "DICA 4: Teve um filho com 90 anos de idade.",
-      "DICA 5: Era esposa de Abraão e mãe de Isaque. — Gênesis 21:2, 3.",
-    ],
-  },
-  {
-    id: "agar",
-    answer: "Agar",
-    hints: [
-      "DICA 1: Fugiu para o deserto duas vezes na vida.",
-      "DICA 2: Era escrava numa casa que não escolheu.",
-      "DICA 3: Um anjo a encontrou perto de uma fonte de água.",
-      "DICA 4: Viu o próprio filho quase morrer de sede.",
-      "DICA 5: Foi mãe de Ismael, filho de Abraão. — Gênesis 16:15.",
-    ],
-  },
-  {
-    id: "ismael",
-    answer: "Ismael",
-    hints: [
-      "DICA 1: Foi expulso de casa ainda jovem, junto com a mãe.",
-      "DICA 2: Sua mãe era escrava egípcia.",
-      "DICA 3: Quase morreu de sede no deserto.",
-      "DICA 4: Um anjo prometeu que ele sobreviveria e cresceria forte.",
-      "DICA 5: Tornou-se pai de doze príncipes árabes. — Gênesis 25:16.",
-    ],
-  },
-  {
-    id: "lo",
-    answer: "Ló",
-    hints: [
-      "DICA 1: Escolheu morar numa terra verde e fértil.",
-      "DICA 2: Recebeu em casa dois visitantes que eram, na verdade, anjos.",
-      "DICA 3: Sua esposa olhou para trás, contra o que foi mandado.",
-      "DICA 4: Precisou ser puxado para fora de casa às pressas.",
-      "DICA 5: Escapou da destruição de Sodoma com as filhas. — Gênesis 19:16, 26.",
-    ],
-  },
-  {
-    id: "isaque",
-    answer: "Isaque",
-    hints: [
-      "DICA 1: Seus pais já eram bem idosos quando ele nasceu.",
-      "DICA 2: Carregou a lenha para o próprio sacrifício, sem saber disso.",
-      "DICA 3: Casou-se com uma mulher que nunca tinha visto antes.",
-      "DICA 4: Gostava mais de um filho do que do outro por causa da caça.",
-      "DICA 5: Nasceu quando Abraão, seu pai, já tinha 100 anos. — Gênesis 21:5.",
-    ],
-  },
-  {
-    id: "rebeca",
-    answer: "Rebeca",
-    hints: [
-      "DICA 1: Deu água a um estranho e a dez camelos sedentos.",
-      "DICA 2: Aceitou casar sem nunca ter visto o rosto do noivo.",
-      "DICA 3: Sentia dois bebês brigando dentro da própria barriga.",
-      "DICA 4: Ajudou um filho a enganar o pai para receber a bênção do irmão.",
-      "DICA 5: Era esposa de Isaque e mãe de Jacó e Esaú. — Gênesis 25:26, 28.",
-    ],
-  },
-  {
-    id: "jaco",
-    answer: "Jacó",
-    hints: [
-      "DICA 1: Nasceu segurando o calcanhar do irmão gêmeo.",
-      "DICA 2: Trocou uma tigela de comida por um direito valioso do irmão.",
-      "DICA 3: Lutou a noite inteira com alguém que não era humano.",
-      "DICA 4: Ao amanhecer, saiu mancando, mas com um novo nome.",
-      "DICA 5: Tornou-se pai das doze tribos de Israel. — Gênesis 32:28; 35:23-26.",
-    ],
-  },
-  {
-    id: "esau",
-    answer: "Esaú",
-    hints: [
-      "DICA 1: Nasceu primeiro, mas isso não durou muito tempo.",
-      "DICA 2: Chegou faminto do campo e cheirou uma sopa quente.",
-      "DICA 3: Trocou algo muito valioso por essa sopa.",
-      "DICA 4: Chorou alto ao descobrir que perdeu a bênção do pai.",
-      "DICA 5: Vendeu seu direito de primogenitura ao irmão Jacó. — Gênesis 25:33, 34.",
-    ],
-  },
-  {
-    id: "labao",
-    answer: "Labão",
-    hints: [
-      "DICA 1: Trocou uma filha por outra na noite do casamento.",
-      "DICA 2: Fez o genro trabalhar anos a mais do que o combinado.",
-      "DICA 3: Perseguiu a própria família quando ela foi embora sem avisar.",
-      "DICA 4: Vivia numa terra distante de Canaã.",
-      "DICA 5: Era pai de Raquel e Lia, sogro de Jacó. — Gênesis 29:23-25.",
-    ],
-  },
-  {
-    id: "raquel",
-    answer: "Raquel",
-    hints: [
-      "DICA 1: Um homem trabalhou catorze anos só para se casar com ela.",
-      "DICA 2: Tinha inveja da irmã, que conseguia ter filhos e ela não.",
-      "DICA 3: Escondeu estátuas do pai sentando em cima delas.",
-      "DICA 4: Morreu logo depois de dar à luz seu segundo filho.",
-      "DICA 5: Era a esposa mais amada de Jacó e mãe de José e Benjamim. — Gênesis 35:18, 19.",
-    ],
-  },
-  {
-    id: "lia",
-    answer: "Lia",
-    hints: [
-      "DICA 1: Foi entregue ao noivo no lugar de outra pessoa, à noite.",
-      "DICA 2: Sabia que o marido amava mais a irmã dela.",
-      "DICA 3: Deu a cada filho um nome que mostrava seus sentimentos.",
-      "DICA 4: Era irmã mais velha de Raquel.",
-      "DICA 5: Foi mãe de seis dos doze filhos de Jacó. — Gênesis 29:35.",
-    ],
-  },
-  {
-    id: "jose",
-    answer: "José",
-    hints: [
-      "DICA 1: Ganhou um presente do pai que deixou os irmãos com inveja.",
-      "DICA 2: Foi jogado numa cova e depois vendido como escravo.",
-      "DICA 3: Explicou o sonho de um copeiro, um padeiro e do próprio rei.",
-      "DICA 4: Foi preso injustamente, mesmo tendo agido de forma correta.",
-      "DICA 5: Tornou-se governador do Egito, abaixo só de Faraó. — Gênesis 41:41.",
-    ],
-  },
-  {
-    id: "benjamim",
-    answer: "Benjamim",
-    hints: [
-      "DICA 1: A mãe morreu logo depois de ele nascer.",
-      "DICA 2: Era o filho mais novo do pai.",
-      "DICA 3: Um copo de prata foi escondido, sem ele saber, na sua bagagem.",
-      "DICA 4: Um irmão poderoso no Egito sentia muita falta dele.",
-      "DICA 5: Era o irmão mais novo de José. — Gênesis 42:4; 45:14.",
-    ],
-  },
-  {
-    id: "juda",
-    answer: "Judá",
-    hints: [
-      "DICA 1: Teve a ideia de vender o irmão em vez de matá-lo.",
-      "DICA 2: Foi enganado pela própria nora, que se disfarçou.",
-      "DICA 3: Ofereceu-se para ficar preso no lugar do irmão mais novo.",
-      "DICA 4: Sua tribo daria origem à família do rei Davi.",
-      "DICA 5: É antepassado da tribo que leva seu nome. — Gênesis 49:10.",
-    ],
-  },
-  {
-    id: "tamar",
-    answer: "Tamar",
-    hints: [
-      "DICA 1: Ficou viúva duas vezes ainda jovem.",
-      "DICA 2: O sogro não cumpriu o que havia prometido a ela.",
-      "DICA 3: Se disfarçou para conseguir o que era seu por direito.",
-      "DICA 4: Deu à luz gêmeos numa situação difícil.",
-      "DICA 5: Aparece na lista de antepassados de Jesus. — Mateus 1:3.",
-    ],
-  },
-  {
-    id: "rubem",
-    answer: "Rubem",
-    hints: [
-      "DICA 1: Era o filho mais velho de Jacó.",
-      "DICA 2: Sugeriu jogar o irmão numa cova em vez de matá-lo.",
-      "DICA 3: Cometeu um erro grave e perdeu seu lugar de destaque.",
-      "DICA 4: Ofereceu os próprios filhos como garantia ao pai.",
-      "DICA 5: Era o irmão mais velho de José. — Gênesis 49:3, 4.",
-    ],
-  },
   {
     id: "moises",
     answer: "Moisés",
     hints: [
-      "DICA 1: Foi escondido dentro de um cesto quando bebê.",
-      "DICA 2: Cresceu num palácio, longe da própria família de sangue.",
-      "DICA 3: Fugiu para o deserto depois de matar um homem.",
-      "DICA 4: Disse a Deus que não sabia falar bem em público.",
-      "DICA 5: Tirou os israelitas da escravidão no Egito. — Êxodo 3:10.",
-    ],
-  },
-  {
-    id: "arao",
-    answer: "Arão",
-    hints: [
-      "DICA 1: Falava por outra pessoa que não gostava de falar em público.",
-      "DICA 2: Ajudou a fazer um bezerro de ouro, mesmo sabendo que era errado.",
-      "DICA 3: Sua vara floresceu de repente, sem explicação.",
-      "DICA 4: Usava roupas especiais só permitidas a ele.",
-      "DICA 5: Tornou-se o primeiro sumo sacerdote de Israel. — Êxodo 28:1.",
-    ],
-  },
-  {
-    id: "miria",
-    answer: "Miriã",
-    hints: [
-      "DICA 1: Vigiou de longe um bebê boiando num cesto.",
-      "DICA 2: Sugeriu quem poderia cuidar desse bebê.",
-      "DICA 3: Cantou e dançou depois de uma grande vitória.",
-      "DICA 4: Criticou o irmão e ficou coberta de doença na pele.",
-      "DICA 5: Era irmã de Moisés e Arão. — Números 12:1, 10.",
-    ],
-  },
-  {
-    id: "josue",
-    answer: "Josué",
-    hints: [
-      "DICA 1: Foi espiar uma terra e voltou dizendo que era possível conquistá-la.",
-      "DICA 2: Serviu de ajudante de um grande líder por muitos anos.",
-      "DICA 3: Viu um rio parar de correr para o povo atravessar.",
-      "DICA 4: Mandou os soldados marcharem em silêncio ao redor de uma cidade.",
-      "DICA 5: Foi nomeado publicamente por Moisés para liderar Israel antes de sua morte. — Deuteronômio 31:7, 8.",
-    ],
-  },
-  {
-    id: "calebe",
-    answer: "Calebe",
-    hints: [
-      "DICA 1: Foi um dos doze espiões enviados a uma nova terra.",
-      "DICA 2: Disse que a terra podia ser conquistada, mesmo com gigantes nela.",
-      "DICA 3: Foi um dos poucos daquela geração que chegou a entrar em Canaã.",
-      "DICA 4: Já com 85 anos, ainda pediu a parte mais difícil da terra.",
-      "DICA 5: Recebeu Hebrom por causa de sua fé. — Josué 14:10-13.",
-    ],
-  },
-  {
-    id: "raabe",
-    answer: "Raabe",
-    hints: [
-      "DICA 1: Morava numa cidade cercada por muros altos.",
-      "DICA 2: Escondeu dois homens no telhado da própria casa.",
-      "DICA 3: Amarrou um cordão vermelho na janela como sinal.",
-      "DICA 4: Foi a única de sua cidade a sobreviver quando os muros caíram.",
-      "DICA 5: Está na lista de antepassados de Jesus. — Mateus 1:5.",
-    ],
-  },
-  {
-    id: "balaao",
-    answer: "Balaão",
-    hints: [
-      "DICA 1: Foi pago para fazer um trabalho espiritual.",
-      "DICA 2: Sua própria montaria viu algo que ele não conseguia ver.",
-      "DICA 3: Tentou amaldiçoar um povo, mas só saíam bênçãos da sua boca.",
-      "DICA 4: Isso se repetiu três vezes seguidas.",
-      "DICA 5: Foi pago para amaldiçoar Israel, mas só o abençoou. — Números 23:11, 12.",
-    ],
-  },
-  {
-    id: "balaque",
-    answer: "Balaque",
-    hints: [
-      "DICA 1: Ficou com medo de um povo acampado perto de suas terras.",
-      "DICA 2: Pagou um homem famoso por suas previsões para amaldiçoar esse povo.",
-      "DICA 3: Ficou irritado quando esse homem só dizia coisas boas sobre eles.",
-      "DICA 4: Era rei de Moabe.",
-      "DICA 5: Contratou Balaão contra Israel. — Números 22:5, 6.",
-    ],
-  },
-  {
-    id: "cora",
-    answer: "Corá",
-    hints: [
-      "DICA 1: Já tinha um bom cargo, mas queria mais poder.",
-      "DICA 2: Reuniu 250 homens para apoiar sua causa contra a liderança.",
-      "DICA 3: Perguntou por que só uma família podia liderar o povo.",
-      "DICA 4: O chão se abriu debaixo dos pés dele e engoliu sua família.",
-      "DICA 5: Liderou uma rebelião contra a liderança escolhida por Jeová. — Números 16:31, 32.",
-    ],
-  },
-  {
-    id: "debora",
-    answer: "Débora",
-    hints: [
-      "DICA 1: As pessoas iam até uma palmeira para ouvir suas decisões.",
-      "DICA 2: Tinha um cargo raro para uma mulher naquela época.",
-      "DICA 3: Chamou um general que tinha medo de lutar sozinho.",
-      "DICA 4: Avisou que a vitória iria para uma mulher, não para ele.",
-      "DICA 5: Foi juíza e profetisa ao lado de Baraque. — Juízes 4:4, 9.",
-    ],
-  },
-  {
-    id: "baraque",
-    answer: "Baraque",
-    hints: [
-      "DICA 1: Só foi para a guerra com uma condição.",
-      "DICA 2: Enfrentou 900 carros de guerra de ferro.",
-      "DICA 3: Perseguiu o general inimigo até uma tenda.",
-      "DICA 4: Chegou tarde demais para pegar esse general com as próprias mãos.",
-      "DICA 5: Liderou Israel à vitória ao lado de Débora. — Juízes 4:14-16.",
-    ],
-  },
-  {
-    id: "gideao",
-    answer: "Gideão",
-    hints: [
-      "DICA 1: Estava escondido debulhando trigo quando recebeu uma visita.",
-      "DICA 2: Pediu duas provas diferentes usando um pedaço de lã.",
-      "DICA 3: Seu exército foi reduzido de milhares para só 300 homens.",
-      "DICA 4: Usou jarros, tochas e trombetas em vez de espadas.",
-      "DICA 5: Venceu um exército enorme com apenas 300 soldados. — Juízes 7:19, 20.",
-    ],
-  },
-  {
-    id: "jefte",
-    answer: "Jefté",
-    hints: [
-      "DICA 1: Foi expulso de casa pelos próprios meio-irmãos.",
-      "DICA 2: Reuniu ao seu redor homens sem casa nem dinheiro.",
-      "DICA 3: Anos depois, os mesmos que o expulsaram vieram pedir sua ajuda.",
-      "DICA 4: Fez uma promessa apressada antes de uma batalha importante.",
-      "DICA 5: Tornou-se juiz de Israel. — Juízes 11:1, 2, 11.",
-    ],
-  },
-  {
-    id: "sansao",
-    answer: "Sansão",
-    hints: [
-      "DICA 1: Um anjo anunciou seu nascimento antes de ele nascer.",
-      "DICA 2: Nunca podia cortar o cabelo, por causa de um voto.",
-      "DICA 3: Matou um leão só com as mãos.",
-      "DICA 4: Uma mulher descobriu, depois de insistir muito, de onde vinha sua força.",
-      "DICA 5: Derrubou um templo com as próprias mãos. — Juízes 16:30.",
-    ],
-  },
-  {
-    id: "dalila",
-    answer: "Dalila",
-    hints: [
-      "DICA 1: Recebeu dinheiro de líderes estrangeiros por um serviço.",
-      "DICA 2: Foi enganada três vezes antes de conseguir a verdade.",
-      "DICA 3: Insistiu até descobrir o segredo da força de um homem.",
-      "DICA 4: Cortou o cabelo dele enquanto ele dormia.",
-      "DICA 5: Foi responsável pela queda de Sansão. — Juízes 16:19.",
-    ],
-  },
-  {
-    id: "noemi",
-    answer: "Noemi",
-    hints: [
-      "DICA 1: Deixou sua terra por causa de fome.",
-      "DICA 2: Perdeu o marido e os dois filhos ainda fora de casa.",
-      "DICA 3: Pediu para ser chamada por outro nome, que significava amargura.",
-      "DICA 4: Uma nora se recusou a deixá-la voltar sozinha para casa.",
-      "DICA 5: Era sogra de Rute e bisavó do rei Davi. — Rute 1:19; 4:17.",
-    ],
-  },
-  {
-    id: "rute",
-    answer: "Rute",
-    hints: [
-      "DICA 1: Não era do povo de Israel.",
-      "DICA 2: Escolheu não voltar para sua terra natal.",
-      "DICA 3: Catava restos de trigo nos campos para sobreviver.",
-      "DICA 4: Deitou aos pés de um homem numa eira, seguindo um conselho.",
-      "DICA 5: Está entre os antepassados listados na genealogia de Jesus. — Mateus 1:5, 6.",
-    ],
-  },
-  {
-    id: "boaz",
-    answer: "Boaz",
-    hints: [
-      "DICA 1: Notou uma estrangeira trabalhando em seu campo.",
-      "DICA 2: Mandou seus empregados deixarem comida a mais para ela, de propósito.",
-      "DICA 3: Foi surpreendido à noite, por um pedido de casamento.",
-      "DICA 4: Precisou negociar com outro parente antes de se casar.",
-      "DICA 5: Tornou-se bisavô do rei Davi. — Rute 4:13, 17.",
-    ],
-  },
-  {
-    id: "ana",
-    answer: "Ana",
-    hints: [
-      "DICA 1: Um sacerdote achou que ela estava bêbada, mas ela só estava triste.",
-      "DICA 2: Prometeu a Deus algo que ela mais queria na vida.",
-      "DICA 3: Cumpriu essa promessa mesmo custando caro para ela.",
-      "DICA 4: Visitava o filho só uma vez por ano.",
-      "DICA 5: Foi mãe de Samuel. — 1 Samuel 1:20, 27, 28.",
-    ],
-  },
-  {
-    id: "samuel",
-    answer: "Samuel",
-    hints: [
-      "DICA 1: Foi morar longe da própria mãe ainda criança.",
-      "DICA 2: Ouviu seu nome sendo chamado de noite e não sabia quem era.",
-      "DICA 3: Precisou dar uma notícia ruim ao sacerdote que o criou.",
-      "DICA 4: Escolheu dois reis diferentes para Israel.",
-      "DICA 5: É citado por Pedro como o primeiro de uma longa linha de profetas de Jeová. — Atos 3:24.",
-    ],
-  },
-  {
-    id: "saul",
-    answer: "Saul",
-    hints: [
-      "DICA 1: Saiu de casa procurando jumentas perdidas.",
-      "DICA 2: Se escondeu no dia em que seria apresentado como líder.",
-      "DICA 3: Ofereceu um sacrifício sem esperar o profeta chegar.",
-      "DICA 4: Passou a ter ciúme e a perseguir um jovem popular.",
-      "DICA 5: Tornou-se o primeiro rei de Israel. — 1 Samuel 10:1, 24.",
-    ],
-  },
-  {
-    id: "jonata",
-    answer: "Jonatã",
-    hints: [
-      "DICA 1: Atacou um posto inimigo levando só um ajudante.",
-      "DICA 2: Comeu mel sem saber que o pai tinha proibido isso.",
-      "DICA 3: Fez um pacto de amizade e trocou de roupa com um amigo.",
-      "DICA 4: Avisou esse amigo do perigo usando flechas.",
-      "DICA 5: Foi o grande amigo de Davi. — 1 Samuel 18:1, 3, 4.",
+      "DICA 1: Sua sobrevivência nos primeiros meses de vida dependia de permanecer escondido.",
+      "DICA 2: Recebeu educação privilegiada, embora não pertencesse originalmente àquela família.",
+      "DICA 3: Relutou em aceitar uma importante designação dada por Jeová.",
+      "DICA 4: Liderou os israelitas na saída do Egito.",
+      "DICA 5: Jeová o incentivou diretamente quando ele se sentiu incapaz de falar. — Êxodo 4:12.",
     ],
   },
   {
     id: "davi",
     answer: "Davi",
     hints: [
-      "DICA 1: Foi chamado do campo, onde cuidava de ovelhas.",
-      "DICA 2: Escolheu cinco pedras de um riacho em vez de armadura.",
-      "DICA 3: Foi perseguido anos por um rei que antes gostava dele.",
-      "DICA 4: Escreveu muitos cânticos que estão na Bíblia.",
-      "DICA 5: Tornou-se o segundo rei de Israel. — 1 Samuel 16:13.",
-    ],
-  },
-  {
-    id: "golias",
-    answer: "Golias",
-    hints: [
-      "DICA 1: Tinha quase três metros de altura.",
-      "DICA 2: Desafiou um exército, dia após dia, por quarenta dias.",
-      "DICA 3: Zombou de um jovem sem armadura nem espada.",
-      "DICA 4: Caiu no chão antes mesmo de entender o que aconteceu.",
-      "DICA 5: Foi derrubado por uma pedrada de Davi. — 1 Samuel 17:49, 50.",
-    ],
-  },
-  {
-    id: "abigail",
-    answer: "Abigail",
-    hints: [
-      "DICA 1: Era esperta, mas casada com um homem grosseiro.",
-      "DICA 2: Agiu sozinha, sem avisar o marido, ao saber de um perigo.",
-      "DICA 3: Levou comida para acalmar um homem muito irritado.",
-      "DICA 4: Evitou que sangue fosse derramado sem necessidade.",
-      "DICA 5: Depois da morte de Nabal, casou-se com Davi. — 1 Samuel 25:32, 33, 42.",
-    ],
-  },
-  {
-    id: "nabal",
-    answer: "Nabal",
-    hints: [
-      "DICA 1: Tinha muitas ovelhas e cabras.",
-      "DICA 2: Recebeu um pedido de ajuda simples e disse não.",
-      "DICA 3: Foi grosseiro com quem havia protegido seus rebanhos de graça.",
-      "DICA 4: A esposa dele precisou agir escondida para evitar um problema grave.",
-      "DICA 5: Seu nome, em hebraico, significava tolo. — 1 Samuel 25:25.",
-    ],
-  },
-  {
-    id: "nata",
-    answer: "Natã",
-    hints: [
-      "DICA 1: Contou uma história sobre um homem rico e a ovelha de um pobre.",
-      "DICA 2: A história deixou o ouvinte com muita raiva.",
-      "DICA 3: Precisou dizer que a história era, na verdade, sobre ele mesmo.",
-      "DICA 4: Corrigiu um rei que havia feito algo muito errado.",
-      "DICA 5: Foi o profeta que corrigiu Davi pelo pecado com Bate-Seba. — 2 Samuel 12:7.",
-    ],
-  },
-  {
-    id: "bateseba",
-    answer: "Bate-Seba",
-    hints: [
-      "DICA 1: Foi vista tomando banho por um rei, do alto do palácio.",
-      "DICA 2: O marido dela foi mandado para a batalha mais perigosa de propósito.",
-      "DICA 3: Perdeu o primeiro bebê que teve com o rei.",
-      "DICA 4: Anos depois, defendeu o direito do próprio filho ao trono.",
-      "DICA 5: Tornou-se mãe do rei Salomão. — 1 Reis 1:15-17.",
-    ],
-  },
-  {
-    id: "absalao",
-    answer: "Absalão",
-    hints: [
-      "DICA 1: Tinha cabelos muito pesados, cortados só uma vez por ano.",
-      "DICA 2: Esperou dois anos para se vingar do irmão.",
-      "DICA 3: Sentava-se na porta da cidade conquistando a simpatia do povo.",
-      "DICA 4: Ficou preso pelos cabelos numa árvore.",
-      "DICA 5: Rebelou-se contra o próprio pai, o rei Davi. — 2 Samuel 18:9, 14.",
-    ],
-  },
-  {
-    id: "amnom",
-    answer: "Amnom",
-    hints: [
-      "DICA 1: Fingiu estar doente para conseguir algo que queria.",
-      "DICA 2: Seguiu o conselho de um primo, e isso deu errado.",
-      "DICA 3: Fez mal à própria irmã.",
-      "DICA 4: Foi morto numa festa, dois anos depois.",
-      "DICA 5: Era filho mais velho de Davi e foi morto por ordem de Absalão. — 2 Samuel 13:28, 29.",
-    ],
-  },
-  {
-    id: "joabe",
-    answer: "Joabe",
-    hints: [
-      "DICA 1: Comandava exércitos, mas nem sempre seguia ordens.",
-      "DICA 2: Colocou um soldado leal na linha de frente para ele morrer.",
-      "DICA 3: Matou, sem permissão, dois de seus rivais.",
-      "DICA 4: Agarrou o altar buscando proteção, mas foi morto mesmo assim.",
-      "DICA 5: Foi o comandante do exército de Davi. — 2 Samuel 8:16; 1 Reis 2:28-34.",
-    ],
-  },
-  {
-    id: "urias",
-    answer: "Urias",
-    hints: [
-      "DICA 1: Recusou-se a ir para casa enquanto seus amigos estavam em guerra.",
-      "DICA 2: Levou, sem saber, uma carta com sua própria sentença de morte.",
-      "DICA 3: Foi deixado sozinho na parte mais perigosa da batalha.",
-      "DICA 4: Sua morte foi ordenada pelo próprio rei.",
-      "DICA 5: Era o marido de Bate-Seba, morto por ordem de Davi. — 2 Samuel 11:14, 15, 17.",
-    ],
-  },
-  {
-    id: "adonias",
-    answer: "Adonias",
-    hints: [
-      "DICA 1: Fez uma festa para se declarar rei antes da hora certa.",
-      "DICA 2: Contou com o apoio de um general e um sacerdote.",
-      "DICA 3: Ficou assustado ao ouvir trombetas anunciando outra coroação.",
-      "DICA 4: Pediu para se casar com a jovem que cuidava do rei idoso.",
-      "DICA 5: Tentou tomar o trono de Davi antes de Salomão. — 1 Reis 1:5, 24, 25.",
-    ],
-  },
-  {
-    id: "salomao",
-    answer: "Salomão",
-    hints: [
-      "DICA 1: Deus deixou ele pedir qualquer coisa que quisesse.",
-      "DICA 2: Propôs dividir um bebê ao meio para resolver uma disputa.",
-      "DICA 3: Construiu um templo que levou sete anos para ficar pronto.",
-      "DICA 4: Recebeu a visita de uma rainha que veio testar sua fama.",
-      "DICA 5: Era filho de Davi e Bate-Seba, reinou depois do pai. — 1 Reis 3:12.",
-    ],
-  },
-  {
-    id: "rainha_de_saba",
-    answer: "Rainha de Sabá",
-    hints: [
-      "DICA 1: Veio de uma terra distante, ao sul da Arábia.",
-      "DICA 2: Trouxe ouro, especiarias e pedras preciosas.",
-      "DICA 3: Fez perguntas difíceis só para testar a fama de um rei.",
-      "DICA 4: Ficou muito impressionada com o que viu.",
-      "DICA 5: Foi visitar Salomão por causa de sua sabedoria. — 1 Reis 10:1, 4, 5.",
-    ],
-  },
-  {
-    id: "roboao",
-    answer: "Roboão",
-    hints: [
-      "DICA 1: Herdou um reino rico, mas não a sabedoria do pai.",
-      "DICA 2: Recebeu dois conselhos diferentes e escolheu o pior.",
-      "DICA 3: Prometeu governar de forma ainda mais dura que o pai.",
-      "DICA 4: Viu quase todo o reino se recusar a segui-lo depois disso.",
-      "DICA 5: Era filho de Salomão e viu o reino se dividir. — 1 Reis 12:13-16.",
-    ],
-  },
-  {
-    id: "jeroboao",
-    answer: "Jeroboão",
-    hints: [
-      "DICA 1: Um profeta rasgou uma capa nova em doze pedaços e lhe deu dez.",
-      "DICA 2: Não queria que o povo continuasse indo ao templo em Jerusalém.",
-      "DICA 3: Mandou fazer dois bezerros de ouro para resolver esse problema.",
-      "DICA 4: Sua mão ficou paralisada ao tentar prender um homem de Deus.",
-      "DICA 5: Foi o primeiro rei do reino de dez tribos, Israel. — 1 Reis 12:28; 13:4.",
-    ],
-  },
-  {
-    id: "acabe",
-    answer: "Acabe",
-    hints: [
-      "DICA 1: Ficou de mau humor porque um vizinho não quis vender a vinha dele.",
-      "DICA 2: Deixava a esposa tomar decisões que ele mesmo evitava tomar.",
-      "DICA 3: Chamou um profeta de Deus de encrenqueiro.",
-      "DICA 4: Se disfarçou para entrar na batalha, mas foi atingido mesmo assim.",
-      "DICA 5: Foi um dos reis mais maus de Israel, casado com Jezabel. — 1 Reis 16:30; 22:34.",
-    ],
-  },
-  {
-    id: "jezabel",
-    answer: "Jezabel",
-    hints: [
-      "DICA 1: Não era de Israel e trouxe consigo um deus estrangeiro.",
-      "DICA 2: Sustentava centenas de profetas de um falso deus.",
-      "DICA 3: Mentiu para condenar um homem inocente por causa de uma vinha.",
-      "DICA 4: Se arrumou toda antes de ser jogada de uma janela.",
-      "DICA 5: Era esposa do rei Acabe e perseguia os servos de Jeová. — 1 Reis 21:23-25.",
-    ],
-  },
-  {
-    id: "obadias",
-    answer: "Obadias",
-    hints: [
-      "DICA 1: Trabalhava na casa de um rei mau.",
-      "DICA 2: Escondeu 100 profetas em cavernas para protegê-los.",
-      "DICA 3: Foi procurar água numa terra sem chuva.",
-      "DICA 4: Ficou nervoso ao encontrar alguém que o rei procurava havia tempo.",
-      "DICA 5: Trabalhava para o rei Acabe e protegeu profetas de Jeová. — 1 Reis 18:3, 4.",
-    ],
-  },
-  {
-    id: "elias",
-    answer: "Elias",
-    hints: [
-      "DICA 1: Anunciou que não ia chover até ele mandar.",
-      "DICA 2: Recebia comida trazida por pássaros.",
-      "DICA 3: Enfrentou sozinho 450 homens num monte.",
-      "DICA 4: Pediu para morrer logo depois de sua maior vitória.",
-      "DICA 5: Desafiou os profetas de Baal no monte Carmelo. — 1 Reis 18:38, 39; 19:4.",
-    ],
-  },
-  {
-    id: "eliseu",
-    answer: "Eliseu",
-    hints: [
-      "DICA 1: Estava arando com bois quando uma capa caiu sobre ele.",
-      "DICA 2: Pediu uma quantidade dobrada de espírito antes de uma despedida.",
-      "DICA 3: Viu o mestre subir num redemoinho e pegou a capa que caiu.",
-      "DICA 4: Fez até seus próprios ossos, depois de morto, trazer alguém de volta à vida.",
-      "DICA 5: Deu continuidade ao trabalho de Elias. — 2 Reis 2:9-13.",
-    ],
-  },
-  {
-    id: "naama",
-    answer: "Naamã",
-    hints: [
-      "DICA 1: Comandava um exército, mas tinha uma doença de pele grave.",
-      "DICA 2: Uma jovem escrava indicou onde ele poderia buscar cura.",
-      "DICA 3: Ficou irritado por a solução ser simples demais.",
-      "DICA 4: Precisou entrar num rio sete vezes.",
-      "DICA 5: Foi curado da lepra por seguir a orientação de Eliseu. — 2 Reis 5:14.",
-    ],
-  },
-  {
-    id: "jonas",
-    answer: "Jonas",
-    hints: [
-      "DICA 1: Pegou um navio para o lado errado da missão.",
-      "DICA 2: Pediu para ser jogado ao mar durante uma tempestade.",
-      "DICA 3: Ficou três dias dentro de um peixe grande.",
-      "DICA 4: Ficou bravo quando uma planta que dava sombra secou.",
-      "DICA 5: Ficou revoltado quando Jeová poupou uma cidade inimiga depois que ela se arrependeu. — Mateus 12:41.",
-    ],
-  },
-  {
-    id: "atalia",
-    answer: "Atalia",
-    hints: [
-      "DICA 1: Ao saber que o filho tinha morrido, tomou uma atitude terrível.",
-      "DICA 2: Mandou matar quase toda a própria família para ficar no poder.",
-      "DICA 3: Um bebê ficou escondido dela por seis anos.",
-      "DICA 4: Gritou 'traição' ao ver que tinha sido enganada.",
-      "DICA 5: Governou Judá sozinha por seis anos. — 2 Reis 11:1-3, 14.",
-    ],
-  },
-  {
-    id: "manasses",
-    answer: "Manassés",
-    hints: [
-      "DICA 1: Virou rei com só 12 anos de idade.",
-      "DICA 2: Reinou mais tempo do que qualquer outro rei de Judá.",
-      "DICA 3: Foi levado preso, com um gancho no nariz.",
-      "DICA 4: Ficou humilde e pediu perdão a Deus na prisão.",
-      "DICA 5: Foi restaurado ao trono depois de se arrepender. — 2 Crônicas 33:11-13.",
-    ],
-  },
-  {
-    id: "uzias",
-    answer: "Uzias",
-    hints: [
-      "DICA 1: Virou rei com 16 anos e reinou por mais de 50 anos.",
-      "DICA 2: Deixou Jerusalém mais forte, com torres e armas novas.",
-      "DICA 3: Tentou fazer um trabalho que só os sacerdotes podiam fazer.",
-      "DICA 4: Ficou com uma doença de pele bem na hora em que se irritou.",
-      "DICA 5: Foi castigado com lepra por tentar oferecer incenso no templo. — 2 Crônicas 26:19-21.",
-    ],
-  },
-  {
-    id: "ezequias",
-    answer: "Ezequias",
-    hints: [
-      "DICA 1: Reabriu as portas do templo, que estavam fechadas.",
-      "DICA 2: Levou uma carta de ameaça até o templo para orar.",
-      "DICA 3: Ficou doente e chorou pedindo para viver mais tempo.",
-      "DICA 4: Ganhou 15 anos extras de vida.",
-      "DICA 5: Confiou em Jeová diante da ameaça do rei Senaqueribe. — 2 Reis 19:14, 15; 20:6.",
-    ],
-  },
-  {
-    id: "senaqueribe",
-    answer: "Senaqueribe",
-    hints: [
-      "DICA 1: Conquistou várias cidades antes de chegar perto de Jerusalém.",
-      "DICA 2: Mandou um homem zombar da confiança de um povo em Deus.",
-      "DICA 3: Perdeu 185 mil soldados numa única noite.",
-      "DICA 4: Era o rei mais poderoso de sua época.",
-      "DICA 5: Era rei da Assíria e ameaçou Jerusalém. — 2 Reis 19:35, 36.",
-    ],
-  },
-  {
-    id: "rabsaque",
-    answer: "Rabsaqué",
-    hints: [
-      "DICA 1: Falou em hebraico de propósito, para os soldados nos muros entenderem.",
-      "DICA 2: Tentou convencer um povo de que Deus não podia salvá-lo.",
-      "DICA 3: Comparou a ajuda que Israel esperava a uma vara quebrada.",
-      "DICA 4: Voltou sem saber da grande derrota que aconteceria logo depois.",
-      "DICA 5: Falava em nome do rei Senaqueribe diante de Jerusalém. — 2 Reis 18:28, 29.",
-    ],
-  },
-  {
-    id: "josias",
-    answer: "Josias",
-    hints: [
-      "DICA 1: Virou rei com só 8 anos de idade.",
-      "DICA 2: Um livro perdido foi encontrado durante um reparo no templo.",
-      "DICA 3: Rasgou as próprias roupas ao ouvir o que estava escrito ali.",
-      "DICA 4: Destruiu altares falsos que existiam havia anos.",
-      "DICA 5: Fez uma grande limpeza na adoração de Judá. — 2 Reis 22:11; 23:25.",
-    ],
-  },
-  {
-    id: "isaias",
-    answer: "Isaías",
-    hints: [
-      "DICA 1: Viu, numa visão, seres cobrindo o rosto diante de um trono.",
-      "DICA 2: Se sentiu impuro demais depois dessa visão.",
-      "DICA 3: Um carvão em brasa tocou seus lábios.",
-      "DICA 4: Escreveu, bem antes, sobre o nascimento e a morte do Messias.",
-      "DICA 5: O rei Ezequias mandou consultá-lo durante a ameaça assíria. — 2 Reis 19:2.",
-    ],
-  },
-  {
-    id: "jeremias",
-    answer: "Jeremias",
-    hints: [
-      "DICA 1: Disse que era jovem demais para a missão.",
-      "DICA 2: Foi proibido de se casar como sinal do que viria.",
-      "DICA 3: Foi jogado numa cisterna de lama e quase morreu ali.",
-      "DICA 4: Chorou muito pela destruição de sua própria cidade.",
-      "DICA 5: Suas profecias sobre a duração do exílio foram lidas por outro profeta décadas depois. — Daniel 9:2.",
-    ],
-  },
-  {
-    id: "ezequiel",
-    answer: "Ezequiel",
-    hints: [
-      "DICA 1: Vivia longe de casa, à beira de um rio.",
-      "DICA 2: Viu rodas dentro de rodas, cheias de olhos.",
-      "DICA 3: Ficou mudo por um bom tempo.",
-      "DICA 4: Viu, numa visão, ossos secos ganhando vida num vale.",
-      "DICA 5: Teve a visão do vale cheio de ossos secos que ganharam vida, símbolo da restauração de Israel. — relato desse profeta exilado às margens do rio Quebar.",
-    ],
-  },
-  {
-    id: "daniel",
-    answer: "Daniel",
-    hints: [
-      "DICA 1: Foi levado jovem para servir num palácio estrangeiro.",
-      "DICA 2: Comeu só legumes e água por dez dias como um teste.",
-      "DICA 3: Explicou um sonho que nem o rei conseguia lembrar.",
-      "DICA 4: Continuou orando mesmo depois de uma lei proibir isso.",
-      "DICA 5: É citado, ao lado de Noé e Jó, como exemplo de justiça reconhecido por outro profeta. — Ezequiel 14:14.",
-    ],
-  },
-  {
-    id: "tres_hebreus",
-    answer: "Sadraque, Mesaque e Abednego",
-    hints: [
-      "DICA 1: Foram levados junto com Daniel para servir num palácio estrangeiro.",
-      "DICA 2: Não quiseram se curvar diante de uma estátua de ouro.",
-      "DICA 3: Um forno foi aquecido sete vezes mais forte só por causa deles.",
-      "DICA 4: Uma quarta pessoa apareceu andando com eles dentro do fogo.",
-      "DICA 5: Saíram do fogo sem nem cheiro de fumaça. — Daniel 3:19, 25, 27.",
-    ],
-  },
-  {
-    id: "belsazar",
-    answer: "Belsazar",
-    hints: [
-      "DICA 1: Fez uma grande festa na mesma noite em que seu reino caiu.",
-      "DICA 2: Bebeu vinho em copos sagrados tirados do templo de Jerusalém.",
-      "DICA 3: Uma mão sozinha apareceu escrevendo na parede.",
-      "DICA 4: Ninguém no palácio sabia ler aquelas palavras.",
-      "DICA 5: Morreu na mesma noite em que a Babilônia caiu. — Daniel 5:1, 5, 30.",
-    ],
-  },
-  {
-    id: "dario",
-    answer: "Dario",
-    hints: [
-      "DICA 1: Dividiu seu reino entre vários administradores.",
-      "DICA 2: Assinou uma lei sem saber a real intenção dela.",
-      "DICA 3: Passou a noite sem dormir, preocupado com um amigo.",
-      "DICA 4: Correu ao amanhecer até um poço fundo.",
-      "DICA 5: Era o rei nos dias em que Daniel foi jogado na cova dos leões. — Daniel 6:14, 18, 19.",
-    ],
-  },
-  {
-    id: "ciro",
-    answer: "Ciro",
-    hints: [
-      "DICA 1: Seu nome foi escrito numa profecia mais de cem anos antes de ele nascer.",
-      "DICA 2: Conquistou a maior potência do mundo numa única noite.",
-      "DICA 3: Um profeta já tinha dito até como ele entraria naquela cidade.",
-      "DICA 4: Assinou uma ordem que deixou um povo voltar para casa.",
-      "DICA 5: Permitiu que os judeus voltassem para reconstruir Jerusalém. — Esdras 1:1, 2.",
-    ],
-  },
-  {
-    id: "jo",
-    answer: "Jó",
-    hints: [
-      "DICA 1: Perdeu quase tudo o que tinha num só dia.",
-      "DICA 2: Três amigos vieram consolá-lo, mas depois o acusaram de culpado.",
-      "DICA 3: Chegou a amaldiçoar o próprio dia de nascimento, de tanta dor.",
-      "DICA 4: Deus respondeu suas perguntas fazendo outras perguntas.",
-      "DICA 5: É citado, ao lado de Noé e Daniel, como exemplo de justiça. — Ezequiel 14:14.",
+      "DICA 1: Nem todos acreditavam que ele seria escolhido para uma grande responsabilidade.",
+      "DICA 2: Demonstrava confiança em Jeová desde a juventude.",
+      "DICA 3: Escreveu muitos cânticos inspirados.",
+      "DICA 4: Derrotou Golias.",
+      "DICA 5: Essa expressão aparece em um salmo muito conhecido que fala sobre Jeová como Pastor. — Salmo 23:1.",
     ],
   },
   {
     id: "ester",
     answer: "Ester",
     hints: [
-      "DICA 1: Escondeu de onde vinha, a pedido de um parente.",
-      "DICA 2: Foi escolhida entre várias jovens para um lugar importante.",
-      "DICA 3: Jejuou por três dias antes de fazer algo arriscado.",
-      "DICA 4: Fez dois jantares antes de contar o verdadeiro motivo.",
-      "DICA 5: Arriscou a vida ao se apresentar ao rei persa sem ter sido chamada, salvando seu povo de um extermínio planejado. — relato da preservação dos judeus no Império Persa.",
+      "DICA 1: Viveu longe da terra de seus antepassados.",
+      "DICA 2: Escondeu sua origem por um período de tempo.",
+      "DICA 3: Arriscou a própria vida para ajudar outros.",
+      "DICA 4: Tornou-se rainha no Império Persa.",
+      "DICA 5: Seu nome aparece em um livro bíblico que leva o mesmo nome dela.",
     ],
   },
   {
-    id: "mordecai",
-    answer: "Mordecai",
+    id: "daniel",
+    answer: "Daniel",
     hints: [
-      "DICA 1: Criou uma prima que havia perdido os pais.",
-      "DICA 2: Não quis se curvar diante de um homem poderoso.",
-      "DICA 3: Descobriu um plano contra a vida do rei.",
-      "DICA 4: Desfilou pela cidade com roupas do rei, por ordem do próprio inimigo.",
-      "DICA 5: Incentivou Ester a ser corajosa para salvar os judeus. — Ester 4:13, 14.",
+      "DICA 1: Permaneceu fiel mesmo vivendo entre pessoas de outra nação.",
+      "DICA 2: Recebeu entendimento especial para revelar assuntos ocultos.",
+      "DICA 3: Continuou adorando a Jeová apesar de uma lei contrária.",
+      "DICA 4: Foi lançado numa cova de leões.",
+      "DICA 5: Seu nome aparece em um livro bíblico que relata sua fidelidade em Babilônia",
     ],
   },
   {
-    id: "hama",
-    answer: "Hamã",
+    id: "noe",
+    answer: "Noé",
     hints: [
-      "DICA 1: Queria que todos se curvassem diante dele.",
-      "DICA 2: Mandou construir uma forca bem alta para um inimigo.",
-      "DICA 3: Precisou homenagear, pelas ruas, justamente quem ele mais odiava.",
-      "DICA 4: A esposa dele avisou que ele não venceria contra aquele povo.",
-      "DICA 5: Acabou enforcado na forca que tinha feito para outro. — Ester 7:9, 10.",
+      "DICA 1: Viveu numa época em que a violência era comum.",
+      "DICA 2: Recebeu instruções detalhadas para realizar uma tarefa incomum.",
+      "DICA 3: Demonstrou fé por muitos anos antes de ver o resultado.",
+      "DICA 4: Sobreviveu ao Dilúvio com sua família.",
+      "DICA 5: Obedeceu a Jeová em uma obra que resultou na preservação da vida",
     ],
   },
   {
-    id: "assuero",
-    answer: "Assuero",
+    id: "rute",
+    answer: "Rute",
     hints: [
-      "DICA 1: Governava um império enorme, da Índia até a Etiópia.",
-      "DICA 2: Fez uma festa de riqueza que durou 180 dias.",
-      "DICA 3: Ficou furioso quando a esposa não quis ir a um jantar.",
-      "DICA 4: Escolheu uma nova rainha entre várias jovens.",
-      "DICA 5: Era o rei persa que se casou com Ester. — Ester 2:16, 17.",
+      "DICA 1: Não nasceu entre o povo de Israel.",
+      "DICA 2: Escolheu permanecer ao lado de uma parente idosa em vez de voltar para sua terra.",
+      "DICA 3: Ficou conhecida por sua lealdade e amor.",
+      "DICA 4: Casou-se com Boaz.",
+      "DICA 5: 'Seu povo será o meu povo, e seu Deus, será o meu Deus.'",
     ],
   },
   {
-    id: "vasti",
-    answer: "Vasti",
-    hints: [
-      "DICA 1: Fazia uma festa própria só para as mulheres do palácio.",
-      "DICA 2: Recebeu uma ordem do marido no meio de uma grande festa.",
-      "DICA 3: Não quis obedecer, mesmo sendo o rei quem pediu.",
-      "DICA 4: Perdeu seu lugar de rainha por causa disso.",
-      "DICA 5: Era rainha antes de Ester. — Ester 1:11, 12, 19.",
-    ],
-  },
-  {
-    id: "esdras",
-    answer: "Esdras",
-    hints: [
-      "DICA 1: Se preparou muito antes de ensinar aos outros.",
-      "DICA 2: Liderou um grupo grande numa viagem de volta para casa.",
-      "DICA 3: Não pediu soldados ao rei para se proteger na viagem.",
-      "DICA 4: Arrancou os próprios cabelos ao ver algo muito errado no povo.",
-      "DICA 5: Liderou um grupo de judeus numa longa viagem de volta a Jerusalém, recusando escolta armada e confiando só em Jeová. — relato do retorno do exílio e da leitura pública da Lei.",
-    ],
-  },
-  {
-    id: "neemias",
-    answer: "Neemias",
-    hints: [
-      "DICA 1: Trabalhava numa função de confiança para um rei estrangeiro.",
-      "DICA 2: Chorou dias seguidos por notícias ruins de sua cidade natal.",
-      "DICA 3: Inspecionou os danos de noite, sem contar seus planos a ninguém.",
-      "DICA 4: Fez o povo trabalhar com uma ferramenta numa mão e uma arma na outra.",
-      "DICA 5: Serviu como copeiro de confiança de um rei persa antes de pedir licença para reconstruir os muros de sua cidade natal. — relato da reconstrução dos muros de Jerusalém em 52 dias.",
-    ],
-  },
-  {
-    id: "oseias",
-    answer: "Oséias",
-    hints: [
-      "DICA 1: Recebeu uma ordem incomum sobre com quem se casar.",
-      "DICA 2: Sua própria família virou um exemplo para o povo entender.",
-      "DICA 3: Deu nomes tristes aos filhos, com significados especiais.",
-      "DICA 4: Comparou o amor de Deus ao de um marido fiel.",
-      "DICA 5: Recebeu instrução para se casar de um jeito que ilustrasse a infidelidade de Israel a Jeová. — Mateus 2:15.",
-    ],
-  },
-  {
-    id: "joel",
-    answer: "Joel",
-    hints: [
-      "DICA 1: Descreveu gafanhotos comendo tudo pela frente.",
-      "DICA 2: Comparou esses insetos a um exército em marcha.",
-      "DICA 3: Prometeu que Deus derramaria seu espírito sobre todo tipo de pessoa.",
-      "DICA 4: Essa profecia foi citada séculos depois em Jerusalém.",
-      "DICA 5: Foi profeta em Judá; sua profecia é citada em Atos 2:16-18.",
-    ],
-  },
-  {
-    id: "amos",
-    answer: "Amós",
-    hints: [
-      "DICA 1: Cuidava de ovelhas e colhia figos antes de virar profeta.",
-      "DICA 2: Foi enviado ao reino vizinho, não ao seu próprio.",
-      "DICA 3: Um sacerdote tentou mandá-lo profetizar em outro lugar.",
-      "DICA 4: Denunciou comerciantes que enganavam os pobres nos pesos.",
-      "DICA 5: Foi mandado embora por um sacerdote que não gostou de suas mensagens contra Israel. — Atos 15:15-17.",
-    ],
-  },
-  {
-    id: "miqueias",
-    answer: "Miqueias",
-    hints: [
-      "DICA 1: Viveu na mesma época de um profeta bem mais famoso, Isaías.",
-      "DICA 2: Disse que certos líderes tratavam o povo como comida.",
-      "DICA 3: Apontou, séculos antes, a cidade onde o Messias nasceria.",
-      "DICA 4: Resumiu em poucas palavras o que Deus pede de cada pessoa.",
-      "DICA 5: Sua profecia sobre o local de nascimento do Messias foi citada diante de Herodes. — Mateus 2:5, 6.",
-    ],
-  },
-  {
-    id: "naum",
-    answer: "Naum",
-    hints: [
-      "DICA 1: Sua mensagem era toda voltada a uma cidade inimiga.",
-      "DICA 2: Essa cidade já tinha se arrependido antes, num livro anterior.",
-      "DICA 3: Descreveu carros de guerra correndo loucos pelas ruas da cidade.",
-      "DICA 4: Anunciou o fim da crueldade dessa nação.",
-      "DICA 5: Anunciou a queda definitiva da mesma cidade que antes tinha se arrependido com a pregação de Jonas. — 2 Reis 19:36, 37.",
-    ],
-  },
-  {
-    id: "habacuque",
-    answer: "Habacuque",
-    hints: [
-      "DICA 1: Perguntou a Deus por que ele deixava tanta injustiça acontecer.",
-      "DICA 2: Ficou surpreso ao saber quem seria usado como castigo.",
-      "DICA 3: Subiu numa torre só para esperar a resposta de Deus.",
-      "DICA 4: Disse que se alegraria mesmo se tudo desse errado.",
-      "DICA 5: Perguntou a Jeová por que ele usaria os babilônios, ainda mais maus, para castigar Judá. — 2 Crônicas 36:17.",
-    ],
-  },
-  {
-    id: "sofonias",
-    answer: "Sofonias",
-    hints: [
-      "DICA 1: Serviu no tempo de um rei conhecido por grandes mudanças religiosas.",
-      "DICA 2: Avisou sobre um dia próximo, cheio de angústia.",
-      "DICA 3: Pediu para o povo humilde buscar justiça antes que fosse tarde.",
-      "DICA 4: Prometeu que um pequeno grupo fiel sobreviveria.",
-      "DICA 5: Profetizou nos mesmos dias em que esse rei promoveu uma grande reforma religiosa. — 2 Reis 22:1, 2.",
-    ],
-  },
-  {
-    id: "ageu",
-    answer: "Ageu",
-    hints: [
-      "DICA 1: Serviu logo depois de um grupo voltar do exílio.",
-      "DICA 2: Perguntou por que as casas do povo estavam prontas e o templo não.",
-      "DICA 3: Comparou isso a ganhar dinheiro que escapa por um saco furado.",
-      "DICA 4: Sua mensagem animou o povo em poucas semanas.",
-      "DICA 5: Incentivou, ao lado de outro profeta da mesma época, a retomada da obra do templo. — Esdras 5:1, 2.",
-    ],
-  },
-  {
-    id: "zacarias_profeta",
-    answer: "Zacarias",
-    hints: [
-      "DICA 1: Trabalhou junto com outro profeta logo depois do exílio.",
-      "DICA 2: Viu, numa visão, um homem medindo Jerusalém com um cordel.",
-      "DICA 3: Viu um candelabro de ouro com duas oliveiras do lado.",
-      "DICA 4: Escreveu sobre um rei que chegaria montado num jumento.",
-      "DICA 5: Incentivou a reconstrução do templo, ao lado de Ageu. — Esdras 5:1, 2.",
-    ],
-  },
-  {
-    id: "malaquias",
-    answer: "Malaquias",
-    hints: [
-      "DICA 1: Serviu numa época em que o templo já estava pronto de novo.",
-      "DICA 2: Repreendeu sacerdotes que ofereciam animais doentes a Deus.",
-      "DICA 3: Criticou maridos que abandonavam as esposas por qualquer motivo.",
-      "DICA 4: Falou de um mensageiro que prepararia o caminho para alguém maior.",
-      "DICA 5: Anunciou o envio de um mensageiro que prepararia caminho antes da chegada do Senhor ao templo. — Mateus 11:10.",
-    ],
-  },
-  {
-    id: "melquisedeque",
-    answer: "Melquisedeque",
-    hints: [
-      "DICA 1: Aparece de repente num relato antigo, sem contar sua família.",
-      "DICA 2: Era rei e sacerdote ao mesmo tempo.",
-      "DICA 3: Saiu ao encontro de um guerreiro que voltava de uma batalha.",
-      "DICA 4: Deu pão e vinho antes de abençoar esse homem.",
-      "DICA 5: Era rei e sacerdote, e abençoou Abraão. — Gênesis 14:18-20.",
-    ],
-  },
-  {
-    id: "maria_mae_jesus",
-    answer: "Maria",
-    hints: [
-      "DICA 1: Um anjo apareceu a ela enquanto ainda era só noiva, não casada.",
-      "DICA 2: Uma parenta mais velha sentiu o próprio bebê se mexer ao ouvi-la chegar.",
-      "DICA 3: Deu à luz numa manjedoura, longe de casa, por causa de um recenseamento romano.",
-      "DICA 4: Guardava, sem contar a ninguém, tudo o que ouvia sobre o próprio filho.",
-      "DICA 5: Foi escolhida por Jeová para dar à luz o Messias prometido. — Lucas 1:31.",
-    ],
-  },
-  {
-    id: "jose_marido_maria",
+    id: "jose",
     answer: "José",
     hints: [
-      "DICA 1: Pensou em terminar um noivado em segredo, para não expor a noiva.",
-      "DICA 2: Um anjo o convenceu, num sonho, a não desistir do casamento.",
-      "DICA 3: Fugiu de madrugada para outro país para proteger a família.",
-      "DICA 4: Trabalhava com madeira, construindo e consertando objetos.",
-      "DICA 5: Criou Jesus como próprio filho, embora não fosse seu pai biológico. — Mateus 1:24.",
+      "DICA 1: Recebeu sonhos que indicavam acontecimentos futuros.",
+      "DICA 2: Sofreu injustiças apesar de procurar fazer o que era correto.",
+      "DICA 3: Passou da condição de escravo para uma posição de grande autoridade.",
+      "DICA 4: Tornou-se governador do Egito abaixo apenas de Faraó.",
+      "DICA 5: Jeová transformou o que parecia mal em algo bom. — Gênesis 50:20.",
     ],
   },
   {
-    id: "isabel",
-    answer: "Isabel",
+    id: "samuel",
+    answer: "Samuel",
     hints: [
-      "DICA 1: Era parente de uma jovem que recebeu uma notícia impossível de acreditar.",
-      "DICA 2: Passou a maior parte da vida adulta sem conseguir engravidar.",
-      "DICA 3: Sentiu o próprio bebê se mexer com força ao ouvir uma saudação.",
-      "DICA 4: Escondeu-se em casa por cinco meses depois de engravidar já idosa.",
-      "DICA 5: Deu à luz o primo de Jesus, que prepararia o caminho para ele. — Lucas 1:57.",
+      "DICA 1: Sua mãe fez um voto especial relacionado ao seu serviço a Jeová.",
+      "DICA 2: Cresceu em um local dedicado à adoração.",
+      "DICA 3: Recebeu uma mensagem importante ainda jovem.",
+      "DICA 4: Foi profeta e juiz em Israel.",
+      "DICA 5: Ouviu o chamado de Jeová ainda quando era menino. — 1 Samuel 3.",
     ],
   },
   {
-    id: "zacarias_pai_joao",
-    answer: "Zacarias",
+    id: "jonas",
+    answer: "Jonas",
     hints: [
-      "DICA 1: Foi escolhido por sorteio para entrar sozinho num compartimento sagrado do templo.",
-      "DICA 2: Duvidou da mensagem de um anjo e ficou sem conseguir falar.",
-      "DICA 3: Passou meses se comunicando só por gestos e por escrito.",
-      "DICA 4: Escreveu, numa tabuinha, um nome que ninguém da família usava antes.",
-      "DICA 5: Foi pai do homem que batizaria Jesus. — Lucas 1:63, 64.",
+      "DICA 1: Recebeu uma missão para um povo estrangeiro.",
+      "DICA 2: Tentou evitar a responsabilidade que Jeová lhe deu.",
+      "DICA 3: Aprendeu uma importante lição sobre misericórdia.",
+      "DICA 4: Passou três dias dentro de um grande peixe.",
+      "DICA 5: Pregou uma mensagem de aviso aos habitantes de Nínive.",
     ],
   },
   {
-    id: "joao_batista",
-    answer: "João Batista",
+    id: "maria",
+    answer: "Maria",
     hints: [
-      "DICA 1: Vestia roupas feitas de pelo de camelo.",
-      "DICA 2: Comia gafanhotos e mel selvagem no deserto.",
-      "DICA 3: Chamava líderes religiosos de ninhada de víboras, sem medo.",
-      "DICA 4: Disse não ser digno nem de desamarrar as sandálias de quem viria depois dele.",
-      "DICA 5: Batizou Jesus no rio Jordão. — Mateus 3:13.",
-    ],
-  },
-  {
-    id: "simeao_templo",
-    answer: "Simeão",
-    hints: [
-      "DICA 1: Recebeu a promessa de que só morreria depois de ver algo especial.",
-      "DICA 2: Foi guiado pelo espírito santo a entrar no templo num dia certo.",
-      "DICA 3: Pegou nos braços uma criança de poucos dias de vida.",
-      "DICA 4: Avisou a mãe dessa criança que uma espada atravessaria sua própria alma.",
-      "DICA 5: Reconheceu Jesus, ainda bebê, como o meio de salvação enviado por Jeová. — Lucas 2:28-30.",
-    ],
-  },
-  {
-    id: "ana_profetisa",
-    answer: "Ana",
-    hints: [
-      "DICA 1: Ficou viúva depois de só sete anos de casamento.",
-      "DICA 2: Praticamente não saía do templo, servindo dia e noite.",
-      "DICA 3: Já tinha idade bem avançada quando um casal chegou com um bebê.",
-      "DICA 4: Passou a falar dessa criança a todos que esperavam a libertação de Jerusalém.",
-      "DICA 5: Reconheceu, como profetisa, o significado do nascimento de Jesus. — Lucas 2:36-38.",
+      "DICA 1: Demonstrou humildade diante de uma designação extraordinária.",
+      "DICA 2: Recebeu uma visita de um mensageiro celestial.",
+      "DICA 3: Presenciou acontecimentos profetizados muitos séculos antes.",
+      "DICA 4: Foi a mãe de Jesus.",
+      "DICA 5: Aceitou uma designação única na história da humanidade. — Lucas 1.",
     ],
   },
   {
     id: "pedro",
     answer: "Pedro",
     hints: [
-      "DICA 1: Trabalhava pescando, com redes, junto com um irmão.",
-      "DICA 2: Caminhou sobre a água por alguns instantes, até duvidar e começar a afundar.",
-      "DICA 3: Cortou a orelha de um homem na noite em que Jesus foi preso.",
-      "DICA 4: Negou conhecer Jesus três vezes antes de um galo cantar.",
-      "DICA 5: Recebeu de Jesus a ordem de alimentar suas ovelhas, junto ao mar da Galileia. — João 21:15-17.",
-    ],
-  },
-  {
-    id: "andre",
-    answer: "André",
-    hints: [
-      "DICA 1: Antes de seguir Jesus, era discípulo de um pregador do deserto.",
-      "DICA 2: Foi um dos dois primeiros a passar a acompanhar Jesus de perto.",
-      "DICA 3: Correu para contar a novidade a um irmão mais impulsivo do que ele.",
-      "DICA 4: Apontou, diante de uma multidão faminta, um menino com pães e peixes.",
-      "DICA 5: Levou o próprio irmão, que se tornaria apóstolo destacado, até Jesus. — João 1:40-42.",
-    ],
-  },
-  {
-    id: "tiago_zebedeu",
-    answer: "Tiago",
-    hints: [
-      "DICA 1: Estava consertando redes de pesca, ao lado do pai, quando foi chamado.",
-      "DICA 2: Recebeu, junto com um irmão, um apelido ligado a trovão.",
-      "DICA 3: Sugeriu, com esse irmão, que fogo caísse do céu sobre uma vila que os rejeitou.",
-      "DICA 4: Foi morto à espada por ordem de um rei, antes de qualquer outro apóstolo.",
-      "DICA 5: Era irmão do apóstolo que escreveu sobre visões numa ilha. — Atos 12:2.",
-    ],
-  },
-  {
-    id: "joao_apostolo",
-    answer: "João",
-    hints: [
-      "DICA 1: Trabalhava com redes de pesca, junto com o pai e um irmão.",
-      "DICA 2: Ficou tão perto de Jesus, numa refeição, que se reclinou ao seu lado.",
-      "DICA 3: Foi o único apóstolo mencionado como presente na execução de Jesus.",
-      "DICA 4: Viveu exilado numa ilha por causa de sua pregação.",
-      "DICA 5: Recebeu, nessa ilha, visões que registrou num livro profético. — Revelação 1:9.",
-    ],
-  },
-  {
-    id: "filipe_apostolo",
-    answer: "Filipe",
-    hints: [
-      "DICA 1: Vinha da mesma cidade natal de dois outros pescadores que já seguiam Jesus.",
-      "DICA 2: Correu para contar a um amigo cético sobre alguém escrito nos livros de Moisés.",
-      "DICA 3: Foi testado por Jesus com uma pergunta sobre como alimentar uma multidão.",
-      "DICA 4: Alguns gregos se aproximaram justamente dele, pedindo para ver Jesus.",
-      "DICA 5: Levou até Jesus um amigo que duvidava que algo bom viesse de Nazaré. — João 1:45, 46.",
-    ],
-  },
-  {
-    id: "bartolomeu",
-    answer: "Bartolomeu",
-    hints: [
-      "DICA 1: Duvidou, a princípio, que algo bom pudesse vir de uma certa cidade.",
-      "DICA 2: Estava debaixo de uma figueira quando Jesus já sabia onde ele estava.",
-      "DICA 3: Recebeu um elogio raro de Jesus, por não ter engano algum nele.",
-      "DICA 4: É citado com outro nome na maioria das listas de apóstolos.",
-      "DICA 5: Foi levado a Jesus por um amigo chamado Filipe. — João 1:47, 48.",
-    ],
-  },
-  {
-    id: "tome",
-    answer: "Tomé",
-    hints: [
-      "DICA 1: Uma vez, propôs que todos fossem morrer junto com Jesus, sem hesitar.",
-      "DICA 2: Não estava presente quando os outros viram Jesus ressuscitado pela primeira vez.",
-      "DICA 3: Disse que só acreditaria depois de tocar com os próprios dedos nas feridas.",
-      "DICA 4: Uma semana depois, teve exatamente a chance que havia pedido.",
-      "DICA 5: Passou de forte dúvida a plena convicção diante do Cristo ressuscitado. — João 20:27, 28.",
-    ],
-  },
-  {
-    id: "mateus",
-    answer: "Mateus",
-    hints: [
-      "DICA 1: Estava sentado numa mesa de cobrança quando ouviu apenas duas palavras.",
-      "DICA 2: Largou o próprio negócio na hora, sem hesitar.",
-      "DICA 3: Organizou uma festa em casa, reunindo antigos colegas de profissão mal vista.",
-      "DICA 4: Registrou com atenção especial o cumprimento de várias profecias antigas.",
-      "DICA 5: Era cobrador de impostos antes de se tornar apóstolo, e depois escreveu um relato sobre a vida de Jesus. — Marcos 2:14.",
-    ],
-  },
-  {
-    id: "tiago_alfeu",
-    answer: "Tiago, filho de Alfeu",
-    hints: [
-      "DICA 1: Compartilha o primeiro nome com outro apóstolo bem mais citado.",
-      "DICA 2: Aparece nas listas dos doze apóstolos, mas quase nada mais foi registrado sobre ele.",
-      "DICA 3: É às vezes descrito com uma palavra que sugere ser mais jovem ou mais baixo.",
-      "DICA 4: Sua identidade é frequentemente confundida com a de outro discípulo de mesmo nome.",
-      "DICA 5: Foi um dos doze apóstolos, mas o menos mencionado deles. — Lucas 6:15.",
-    ],
-  },
-  {
-    id: "judas_tadeu",
-    answer: "Judas Tadeu",
-    hints: [
-      "DICA 1: Divide o primeiro nome com uma figura bem mais lembrada, e por motivos ruins.",
-      "DICA 2: Perguntou a Jesus por que ele só se revelaria aos discípulos, e não ao mundo todo.",
-      "DICA 3: Fez essa pergunta na última noite de Jesus com o grupo, antes da prisão.",
-      "DICA 4: É citado com um segundo nome nas listas de apóstolos, para evitar confusão.",
-      "DICA 5: Também é chamado de Tadeu nas listas de apóstolos. — João 14:22.",
-    ],
-  },
-  {
-    id: "simao_zeloso",
-    answer: "Simão, o Zeloso",
-    hints: [
-      "DICA 1: Carregava um apelido ligado a fortes convicções políticas de antes de seguir Jesus.",
-      "DICA 2: Passou a conviver de perto com um ex-cobrador de impostos, algo improvável para seu grupo anterior.",
-      "DICA 3: Foi escolhido logo depois de Jesus passar a noite toda em oração.",
-      "DICA 4: Divide o primeiro nome com Pedro, mas é sempre citado com uma palavra extra.",
-      "DICA 5: Foi um dos doze apóstolos escolhidos por Jesus. — Lucas 6:15.",
-    ],
-  },
-  {
-    id: "judas_iscariotes",
-    answer: "Judas Iscariotes",
-    hints: [
-      "DICA 1: Cuidava da caixa de dinheiro do grupo, mas costumava desviar parte dela.",
-      "DICA 2: Criticou um gasto com perfume caro, alegando se importar com os pobres.",
-      "DICA 3: Procurou os inimigos de Jesus em segredo, oferecendo-se para entregá-lo.",
-      "DICA 4: Identificou seu alvo com um gesto de afeto, num jardim à noite.",
-      "DICA 5: Recebeu 30 moedas de prata para entregar Jesus. — Mateus 26:14, 15, 49.",
-    ],
-  },
-  {
-    id: "matias",
-    answer: "Matias",
-    hints: [
-      "DICA 1: Acompanhava o grupo de Jesus desde o início, sem nunca ter sido um dos doze.",
-      "DICA 2: Concorreu com outro discípulo para preencher uma vaga deixada por um traidor.",
-      "DICA 3: A escolha entre os dois foi decidida lançando sortes.",
-      "DICA 4: Precisava ter visto pessoalmente Jesus ressuscitado, como os outros apóstolos.",
-      "DICA 5: Completou o número de doze apóstolos, no lugar do traidor. — Atos 1:23-26.",
-    ],
-  },
-  {
-    id: "nicodemos",
-    answer: "Nicodemos",
-    hints: [
-      "DICA 1: Procurou Jesus escondido, à noite, talvez temendo ser visto por colegas.",
-      "DICA 2: Ouviu uma comparação sobre o vento, que sopra sem ninguém saber de onde vem.",
-      "DICA 3: Defendeu, sozinho, o direito de Jesus a um julgamento justo diante de outros líderes.",
-      "DICA 4: Trouxe uma grande quantidade de especiarias para o sepultamento de Jesus.",
-      "DICA 5: Era membro do tribunal religioso judaico e ajudou a preparar o corpo de Jesus. — João 19:39, 40.",
-    ],
-  },
-  {
-    id: "zaqueu",
-    answer: "Zaqueu",
-    hints: [
-      "DICA 1: Enriquecia cobrando impostos do próprio povo para os romanos.",
-      "DICA 2: Era baixo demais para ver por cima de uma multidão.",
-      "DICA 3: Subiu numa árvore, sem se importar com o que os outros pensariam.",
-      "DICA 4: Prometeu devolver quatro vezes mais a quem havia enganado.",
-      "DICA 5: Era chefe dos cobradores de impostos em Jericó. — Lucas 19:4, 8.",
-    ],
-  },
-  {
-    id: "bartimeu",
-    answer: "Bartimeu",
-    hints: [
-      "DICA 1: Vivia pedindo esmolas sentado à beira do caminho, perto de uma cidade movimentada.",
-      "DICA 2: Foi mandado calar a boca justamente quando mais precisava gritar.",
-      "DICA 3: Jogou fora a própria capa antes de correr até Jesus, ainda sem enxergar.",
-      "DICA 4: Recebeu de volta algo que havia perdido, sem precisar de remédio nenhum.",
-      "DICA 5: Teve a visão restaurada por Jesus perto de Jericó. — Marcos 10:46-52.",
-    ],
-  },
-  {
-    id: "jairo",
-    answer: "Jairo",
-    hints: [
-      "DICA 1: Ocupava um cargo de responsabilidade numa sinagoga local.",
-      "DICA 2: Caiu aos pés de Jesus implorando por causa de uma situação familiar desesperadora.",
-      "DICA 3: Recebeu, no meio do caminho, a pior notícia possível sobre a própria filha.",
-      "DICA 4: Foi orientado a apenas continuar tendo fé, apesar de tudo.",
-      "DICA 5: Sua filha foi ressuscitada por Jesus. — Marcos 5:22, 23, 41, 42.",
-    ],
-  },
-  {
-    id: "marta",
-    answer: "Marta",
-    hints: [
-      "DICA 1: Ficou atarefada com os preparativos enquanto outra pessoa da casa apenas ouvia Jesus.",
-      "DICA 2: Reclamou com Jesus por não receber ajuda suficiente de uma parente.",
-      "DICA 3: Disse a Jesus que, se ele tivesse chegado antes, seu irmão não teria morrido.",
-      "DICA 4: Avisou sobre o mau cheiro antes de uma pedra ser removida de um túmulo.",
-      "DICA 5: Expressou fé em Jesus como o Cristo, depois da morte do próprio irmão. — João 11:21, 27, 39.",
-    ],
-  },
-  {
-    id: "maria_betania",
-    answer: "Maria",
-    hints: [
-      "DICA 1: Preferia se sentar ouvindo Jesus do que ajudar nos afazeres domésticos.",
-      "DICA 2: Uma parenta achava que ela deveria estar fazendo outra coisa naquele momento.",
-      "DICA 3: Chorou tanto diante de Jesus que ele mesmo se comoveu.",
-      "DICA 4: Derramou um perfume tão caro que valia quase um ano de salário.",
-      "DICA 5: Era irmã de Lázaro, de Betânia, o homem ressuscitado por Jesus. — João 11:1, 2; 12:3.",
-    ],
-  },
-  {
-    id: "lazaro",
-    answer: "Lázaro",
-    hints: [
-      "DICA 1: Ficou doente numa pequena aldeia perto de Jerusalém.",
-      "DICA 2: Jesus esperou dois dias antes de ir visitá-lo, mesmo sabendo da doença.",
-      "DICA 3: Já estava no túmulo havia quatro dias quando Jesus finalmente chegou.",
-      "DICA 4: Saiu andando ainda enrolado em faixas de sepultamento, diante de todos.",
-      "DICA 5: Foi ressuscitado por Jesus diante de muitas testemunhas. — João 11:39, 43, 44.",
-    ],
-  },
-  {
-    id: "maria_madalena",
-    answer: "Maria Madalena",
-    hints: [
-      "DICA 1: Havia sido libertada de uma condição espiritual grave, envolvendo sete demônios.",
-      "DICA 2: Ajudava a sustentar o ministério de Jesus com seus próprios recursos.",
-      "DICA 3: Ficou perto até o fim, quando a maioria dos discípulos já havia fugido.",
-      "DICA 4: Chorava sozinha perto de um túmulo vazio quando ouviu seu nome sendo chamado.",
-      "DICA 5: Foi uma das primeiras a ver Jesus ressuscitado. — João 20:11, 16, 18.",
-    ],
-  },
-  {
-    id: "pilatos",
-    answer: "Pilatos",
-    hints: [
-      "DICA 1: Representava o poder de Roma numa região conhecida por revoltas frequentes.",
-      "DICA 2: Sua própria esposa o alertou por causa de um sonho perturbador.",
-      "DICA 3: Perguntou, sem esperar resposta, o que afinal era a verdade.",
-      "DICA 4: Lavou as próprias mãos diante da multidão, tentando se livrar da culpa.",
-      "DICA 5: Autorizou a execução de Jesus mesmo sem encontrar culpa nele. — João 19:4, 6.",
-    ],
-  },
-  {
-    id: "barrabas",
-    answer: "Barrabás",
-    hints: [
-      "DICA 1: Estava preso por participar de uma revolta violenta que causou mortes.",
-      "DICA 2: Uma multidão precisou escolher entre libertá-lo ou libertar outra pessoa naquele dia.",
-      "DICA 3: Seu nome foi gritado repetidas vezes por quem pedia sua soltura.",
-      "DICA 4: Saiu livre, apesar dos crimes graves, no lugar de um homem inocente.",
-      "DICA 5: Foi solto no lugar de Jesus durante a festa da Páscoa. — Marcos 15:7, 11, 15.",
-    ],
-  },
-  {
-    id: "caifas",
-    answer: "Caifás",
-    hints: [
-      "DICA 1: Ocupava, naquele ano específico, o cargo religioso mais alto entre os judeus.",
-      "DICA 2: Presidiu uma reunião de madrugada convocada às pressas contra um acusado.",
-      "DICA 3: Rasgou as próprias vestes ao ouvir a resposta que considerou blasfêmia.",
-      "DICA 4: Já havia dito antes que seria conveniente uma só pessoa morrer pelo povo inteiro.",
-      "DICA 5: Era sumo sacerdote e presidiu o julgamento de Jesus. — João 11:49, 50; 18:24.",
-    ],
-  },
-  {
-    id: "anas",
-    answer: "Anás",
-    hints: [
-      "DICA 1: Já havia ocupado, no passado, o cargo religioso mais alto entre os judeus.",
-      "DICA 2: Continuava influente mesmo depois de não exercer mais o cargo oficialmente.",
-      "DICA 3: Era parente por casamento de outra autoridade religiosa da mesma época.",
-      "DICA 4: Foi o primeiro a interrogar Jesus na noite de sua prisão.",
-      "DICA 5: Era sogro de Caifás. — João 18:13.",
-    ],
-  },
-  {
-    id: "herodes_antipas",
-    answer: "Herodes Antipas",
-    hints: [
-      "DICA 1: Governava a Galileia sob autorização do Império Romano.",
-      "DICA 2: Prendeu um pregador cujas palavras, ao mesmo tempo, o incomodavam e o fascinavam.",
-      "DICA 3: Fez uma promessa impensada diante de convidados durante uma festa de aniversário.",
-      "DICA 4: Zombou de Jesus, vestindo-o com roupas chamativas, antes de devolvê-lo a Pilatos.",
-      "DICA 5: Ordenou a morte de João Batista. — Marcos 6:22, 27.",
-    ],
-  },
-  {
-    id: "jose_arimateia",
-    answer: "José de Arimateia",
-    hints: [
-      "DICA 1: Era membro do mesmo tribunal que havia condenado Jesus, mas discordava da decisão.",
-      "DICA 2: Vivia esperando, em segredo, pelo estabelecimento do Reino de Deus.",
-      "DICA 3: Reuniu coragem para pedir pessoalmente o corpo de Jesus ao governador romano.",
-      "DICA 4: Ofereceu um túmulo novo, cavado na rocha, onde ninguém ainda havia sido sepultado.",
-      "DICA 5: Cuidou do sepultamento de Jesus. — Marcos 15:43, 46.",
-    ],
-  },
-  {
-    id: "simao_cireneu",
-    answer: "Simão Cireneu",
-    hints: [
-      "DICA 1: Vinha do norte da África e apenas passava por Jerusalém naquele momento.",
-      "DICA 2: Estava chegando do campo, sem imaginar o que aconteceria em seguida.",
-      "DICA 3: Foi parado por soldados no meio da rua, sem escolha própria.",
-      "DICA 4: Carregou nas costas um peso que originalmente não era seu.",
-      "DICA 5: Foi forçado a carregar a estaca de tortura de Jesus. — Lucas 23:26.",
-    ],
-  },
-  {
-    id: "estevao",
-    answer: "Estêvão",
-    hints: [
-      "DICA 1: Foi escolhido para cuidar da distribuição diária de alimento entre viúvas.",
-      "DICA 2: Discursou longamente diante de um tribunal hostil, repassando a história de Israel.",
-      "DICA 3: Olhou para o céu e descreveu o que via, momentos antes de ser atacado.",
-      "DICA 4: Pediu perdão para os próprios agressores enquanto era apedrejado até a morte.",
-      "DICA 5: Foi o primeiro mártir cristão registrado na Bíblia. — Atos 7:59, 60.",
-    ],
-  },
-  {
-    id: "barnabe",
-    answer: "Barnabé",
-    hints: [
-      "DICA 1: Vendeu um campo próprio e entregou o valor para ajudar os necessitados.",
-      "DICA 2: Foi quem apresentou um ex-perseguidor cristão aos apóstolos, ainda desconfiados dele.",
-      "DICA 3: Recebeu um apelido que combinava com seu jeito encorajador de ser.",
-      "DICA 4: Discordou de um companheiro de viagem sobre levar um jovem assistente, e cada um seguiu para um lado diferente.",
-      "DICA 5: Acompanhou Paulo em sua primeira viagem missionária. — Atos 4:36, 37; 15:39.",
+      "DICA 1: Trabalhava em parceria com familiares antes de seguir Jesus.",
+      "DICA 2: Demonstrava forte iniciativa, embora às vezes agisse impulsivamente.",
+      "DICA 3: Recebeu uma importante designação entre os discípulos.",
+      "DICA 4: Negou Jesus três vezes antes de se tornar um destacado apóstolo.",
+      "DICA 5: Tornou-se um dos apóstolos mais destacados do cristianismo primitivo. — João 21.",
     ],
   },
   {
     id: "paulo",
     answer: "Paulo",
     hints: [
-      "DICA 1: Guardava as roupas de quem apedrejava o primeiro mártir cristão.",
-      "DICA 2: Foi derrubado por uma luz forte numa estrada, ficando cego por três dias.",
-      "DICA 3: Sofreu naufrágios, açoites e prisões em nome da mensagem que antes perseguia.",
-      "DICA 4: Escreveu cartas de dentro de celas, endereçadas a congregações de várias cidades.",
-      "DICA 5: Tornou-se apóstolo para as nações depois de perseguir os cristãos. — Atos 9:3, 4, 15.",
+      "DICA 1: Tinha grande conhecimento das Escrituras desde antes de se tornar cristão.",
+      "DICA 2: Inicialmente se opôs aos seguidores de Cristo.",
+      "DICA 3: Realizou extensas viagens para fortalecer congregações.",
+      "DICA 4: Foi apóstolo para as nações.",
+      "DICA 5: Escreveu várias cartas que fazem parte das Escrituras Gregas. — Atos 9.",
     ],
   },
   {
-    id: "ananias_damasco",
-    answer: "Ananias",
+    id: "abraao",
+    answer: "Abraão",
     hints: [
-      "DICA 1: Recebeu uma instrução que, a princípio, o deixou hesitante e com medo.",
-      "DICA 2: Precisava ajudar justamente o homem mais temido pelos cristãos daquela cidade.",
-      "DICA 3: Obedeceu apesar do receio, encontrando o homem numa rua chamada Direita.",
-      "DICA 4: Algo como escamas caiu dos olhos de quem ele tocou, restaurando sua visão.",
-      "DICA 5: Ajudou o futuro apóstolo Paulo logo depois de sua conversão. — Atos 9:11, 17, 18.",
+      "DICA 1: Morava em uma cidade importante da antiguidade antes de partir para uma terra desconhecida.",
+      "DICA 2: Recebeu promessas que envolveriam todas as famílias da terra.",
+      "DICA 3: Foi declarado justo por causa de sua fé.",
+      "DICA 4: Esteve disposto a oferecer seu filho em obediência a Jeová.",
+      "DICA 5: É conhecido como pai daqueles que demonstram fé. — Gênesis 22.",
     ],
   },
   {
-    id: "cornelio",
-    answer: "Cornélio",
+    id: "sara",
+    answer: "Sara",
     hints: [
-      "DICA 1: Comandava soldados romanos, mas era conhecido por sua generosidade com os pobres.",
-      "DICA 2: Recebeu a visita de um anjo bem no meio de uma tarde de oração.",
-      "DICA 3: Enviou mensageiros a outra cidade em busca de um apóstolo específico.",
-      "DICA 4: Presenciou o espírito santo ser derramado sobre pessoas que nem eram judias.",
-      "DICA 5: Tornou-se um dos primeiros gentios a se tornar cristão. — Atos 10:3, 4, 44, 45.",
+      "DICA 1: Teve seu nome mudado por orientação divina.",
+      "DICA 2: Acompanhou seu marido em longas viagens.",
+      "DICA 3: Inicialmente achou difícil acreditar em uma promessa recebida.",
+      "DICA 4: Tornou-se mãe quando já era muito idosa.",
+      "DICA 5: Recebeu um filho quando isso parecia humanamente impossível. — Gênesis 18.",
     ],
   },
   {
-    id: "dorcas",
-    answer: "Dorcas",
+    id: "gideao",
+    answer: "Gideão",
     hints: [
-      "DICA 1: Costurava roupas para viúvas e pessoas necessitadas de sua cidade.",
-      "DICA 2: Sua morte deixou um grupo de viúvas visivelmente triste.",
-      "DICA 3: Um apóstolo foi chamado com urgência de outra cidade para vê-la.",
-      "DICA 4: As mesmas roupas que ela costurava foram mostradas como prova de sua bondade.",
-      "DICA 5: Foi trazida de volta à vida por Pedro. — Atos 9:39-41.",
+      "DICA 1: Sentia-se pequeno diante da missão que recebeu.",
+      "DICA 2: Pediu evidências para fortalecer sua confiança.",
+      "DICA 3: Sua vitória não dependia da quantidade de soldados.",
+      "DICA 4: Liderou apenas 300 homens em uma batalha decisiva.",
+      "DICA 5: Venceu um exército muito maior com a ajuda de Jeová. — Juízes 7.",
     ],
   },
   {
-    id: "lidia",
-    answer: "Lídia",
+    id: "debora",
+    answer: "Débora",
     hints: [
-      "DICA 1: Vendia um tecido de cor roxa, item de alto valor na época.",
-      "DICA 2: Estava reunida com outras mulheres à beira de um rio, num dia de oração.",
-      "DICA 3: Jeová abriu seu coração enquanto ela simplesmente escutava uma pregação.",
-      "DICA 4: Insistiu para que missionários ficassem hospedados em sua casa.",
-      "DICA 5: Foi uma das primeiras pessoas batizadas na Europa. — Atos 16:14, 15.",
+      "DICA 1: Costumava resolver questões importantes para o povo.",
+      "DICA 2: Exerceu uma função incomum em Israel.",
+      "DICA 3: Incentivou um líder militar a agir com coragem.",
+      "DICA 4: Participou da libertação de Israel da opressão cananeia.",
+      "DICA 5: Foi uma das poucas mulheres que serviram como juíza em Israel. — Juízes 4.",
     ],
   },
   {
-    id: "priscila",
-    answer: "Priscila",
+    id: "elias",
+    answer: "Elias",
     hints: [
-      "DICA 1: Precisou deixar Roma por causa de uma expulsão geral de judeus.",
-      "DICA 2: Trabalhava fazendo tendas, ao lado do próprio marido.",
-      "DICA 3: Chamou de lado um pregador instruído para explicar melhor certos detalhes da fé.",
-      "DICA 4: Arriscou o próprio pescoço por causa de Paulo, segundo ele mesmo relatou.",
-      "DICA 5: Era esposa de Áquila e ajudou Apolo a entender a verdade com mais exatidão. — Atos 18:26.",
+      "DICA 1: Viveu durante um dos períodos mais difíceis da adoração verdadeira em Israel.",
+      "DICA 2: Recebeu sustento de uma forma inesperada durante um período de seca.",
+      "DICA 3: Enfrentou sozinho um grande grupo de opositores.",
+      "DICA 4: Demonstrou que Jeová é o verdadeiro Deus diante de uma multidão.",
+      "DICA 5: Ficou conhecido pelo desafio realizado no monte Carmelo. — 1 Reis 18.",
     ],
   },
   {
-    id: "aquila",
-    answer: "Áquila",
+    id: "eliseu",
+    answer: "Eliseu",
     hints: [
-      "DICA 1: Nasceu numa região que hoje corresponde à Turquia moderna.",
-      "DICA 2: Precisou se mudar de Roma por uma ordem imperial contra seu povo.",
-      "DICA 3: Compartilhava a mesma profissão manual de um apóstolo bem conhecido.",
-      "DICA 4: Abriu, com a esposa, a própria casa para reuniões de uma congregação.",
-      "DICA 5: Era marido de Priscila. — Atos 18:2, 3.",
+      "DICA 1: Trabalhava no campo antes de receber uma designação especial.",
+      "DICA 2: Tornou-se companheiro de um importante profeta.",
+      "DICA 3: Pediu uma porção dobrada de espírito.",
+      "DICA 4: Realizou diversos milagres durante seu ministério.",
+      "DICA 5: Deu continuidade ao trabalho profético de Elias. — 2 Reis 2.",
     ],
   },
   {
-    id: "apolo",
-    answer: "Apolo",
+    id: "jo",
+    answer: "Jó",
     hints: [
-      "DICA 1: Vinha de uma cidade egípcia famosa por sua enorme biblioteca antiga.",
-      "DICA 2: Falava com fogo e entusiasmo, mesmo conhecendo só parte da verdade cristã.",
-      "DICA 3: Um casal o chamou de lado para explicar com mais exatidão o que faltava.",
-      "DICA 4: Foi encorajado por irmãos a viajar e ajudar uma congregação estrangeira.",
-      "DICA 5: Tornou-se um poderoso pregador cristão no primeiro século. — Atos 18:24-26.",
+      "DICA 1: Era conhecido por sua boa reputação e conduta exemplar.",
+      "DICA 2: Passou por perdas sucessivas em um curto período.",
+      "DICA 3: Foi alvo de acusações injustas de pessoas próximas.",
+      "DICA 4: Manteve sua integridade apesar de intenso sofrimento.",
+      "DICA 5: Permaneceu fiel mesmo enfrentando grande sofrimento.",
     ],
   },
   {
     id: "timoteo",
     answer: "Timóteo",
     hints: [
-      "DICA 1: Aprendeu as Escrituras desde criança, com a mãe e a avó.",
-      "DICA 2: Era mais jovem do que muitos que servia ao seu lado.",
-      "DICA 3: Recebeu um cuidado especial antes de uma viagem, por causa de sua ascendência mista.",
-      "DICA 4: Foi incentivado a não deixar ninguém desprezá-lo por ser jovem.",
-      "DICA 5: Tornou-se um dos colaboradores mais próximos de Paulo. — Atos 16:1-3.",
+      "DICA 1: Recebeu treinamento espiritual desde a infância.",
+      "DICA 2: Era mais jovem do que muitos que servia.",
+      "DICA 3: Tornou-se um colaborador de confiança de um apóstolo.",
+      "DICA 4: Recebeu cartas que fazem parte das Escrituras.",
+      "DICA 5: Foi incentivado a ser exemplo apesar da juventude. — 1 Timóteo 4.",
     ],
   },
   {
-    id: "eunice",
-    answer: "Eunice",
+    id: "lo",
+    answer: "Ló",
     hints: [
-      "DICA 1: Era judia, mas casada com um homem de outra nacionalidade.",
-      "DICA 2: Ensinou as Escrituras com dedicação a uma criança desde muito pequena.",
-      "DICA 3: Foi elogiada por sua fé sincera numa carta escrita ao próprio filho, já adulto.",
-      "DICA 4: Sua influência ajudou a formar um dos colaboradores mais próximos de Paulo.",
-      "DICA 5: Era mãe de Timóteo. — 2 Timóteo 1:5.",
+      "DICA 1: Escolheu uma região que parecia muito promissora.",
+      "DICA 2: Morou perto de pessoas conhecidas por sua má conduta.",
+      "DICA 3: Recebeu visitantes incomuns pouco antes de uma tragédia.",
+      "DICA 4: Escapou de uma cidade que seria destruída.",
+      "DICA 5: Foi avisado para fugir antes da destruição de Sodoma. — Gênesis 19.",
     ],
   },
   {
-    id: "loide",
-    answer: "Loide",
+    id: "marta",
+    answer: "Marta",
     hints: [
-      "DICA 1: Sua fé serviu de exemplo para pelo menos duas gerações seguintes.",
-      "DICA 2: É mencionada ao lado da própria filha numa carta pessoal e afetuosa.",
-      "DICA 3: Ajudou a formar espiritualmente uma criança que se tornaria colaborador de Paulo.",
-      "DICA 4: Nunca é citada sozinha nas Escrituras, sempre junto de outra parente.",
-      "DICA 5: Era avó de Timóteo. — 2 Timóteo 1:5.",
+      "DICA 1: Sua casa era frequentemente visitada por Jesus.",
+      "DICA 2: Preocupava-se muito em cuidar dos convidados.",
+      "DICA 3: Teve uma conversa marcante sobre a ressurreição.",
+      "DICA 4: Era irmã de duas pessoas mencionadas diversas vezes nos Evangelhos.",
+      "DICA 5: Expressou fé em Jesus como o Cristo. — João 11.",
+    ],
+  },
+  {
+    id: "lazaro",
+    answer: "Lázaro",
+    hints: [
+      "DICA 1: Morava em uma aldeia próxima de Jerusalém.",
+      "DICA 2: Tinha duas irmãs que eram amigas de Jesus.",
+      "DICA 3: Sua situação levou muitas pessoas a testemunharem um grande milagre.",
+      "DICA 4: Sua volta à vida aumentou ainda mais a fama de Jesus.",
+      "DICA 5: Foi ressuscitado por Jesus diante de muitas testemunhas. — João 11.",
+    ],
+  },
+  {
+    id: "adao",
+    answer: "Adão",
+    hints: [
+      "DICA 1: Recebeu uma responsabilidade única logo após ser criado.",
+      "DICA 2: Deu nome a muitos seres vivos.",
+      "DICA 3: Viveu em um lugar de perfeita beleza.",
+      "DICA 4: Foi o primeiro ser humano.",
+      "DICA 5: Foi formado por Jeová e recebeu responsabilidades no jardim do Éden. — Gênesis 2:7.",
+    ],
+  },
+  {
+    id: "eva",
+    answer: "Eva",
+    hints: [
+      "DICA 1: Sua criação ocorreu de uma maneira diferente da maioria das pessoas.",
+      "DICA 2: Recebeu uma importante responsabilidade familiar.",
+      "DICA 3: Viveu em um jardim preparado por Jeová.",
+      "DICA 4: Foi a primeira mulher.",
+      "DICA 5:Tornou-se a primeira mãe da humanidade após ser criada por Jeová. — Gênesis 3:20.",
+    ],
+  },
+  {
+    id: "abel",
+    answer: "Abel",
+    hints: [
+      "DICA 1: Escolheu uma ocupação diferente da de seu irmão.",
+      "DICA 2: Sua adoração agradou a Jeová.",
+      "DICA 3: Demonstrou fé apesar de viver em uma família imperfeita.",
+      "DICA 4: Foi vítima da inveja de um parente próximo.",
+      "DICA 5: Ofereceu a Jeová um sacrifício que demonstrava fé. — Hebreus 11:4.",
+    ],
+  },
+  {
+    id: "caim",
+    answer: "Caim",
+    hints: [
+      "DICA 1: Trabalhou cultivando a terra.",
+      "DICA 2: Recebeu um aviso de Jeová sobre um perigo espiritual.",
+      "DICA 3: Permitiu que sentimentos errados controlassem suas ações.",
+      "DICA 4: Tornou-se o primeiro homicida.",
+      "DICA 5: Ignorou o aviso de Jeová e permitiu que sentimentos errados o dominassem. — Gênesis 4:7.",
+    ],
+  },
+  {
+    id: "enoque",
+    answer: "Enoque",
+    hints: [
+      "DICA 1: Viveu antes do Dilúvio.",
+      "DICA 2: Destacou-se em uma época de crescente maldade.",
+      "DICA 3: Falou corajosamente sobre o julgamento divino.",
+      "DICA 4: Teve uma amizade especial com Jeová.",
+      "DICA 5: Manteve uma amizade especial com Jeová em uma época de crescente maldade. — Gênesis 5:24.",
+    ],
+  },
+  {
+    id: "sem",
+    answer: "Sem",
+    hints: [
+      "DICA 1: Sobreviveu a um dos maiores acontecimentos da história humana.",
+      "DICA 2: Pertencia a uma família que recebeu proteção especial.",
+      "DICA 3: Presenciou uma nova fase para a humanidade.",
+      "DICA 4: Era filho de Noé.",
+      "DICA 5: Sobreviveu ao Dilúvio junto com sua família. — Gênesis 5:32.",
+    ],
+  },
+  {
+    id: "isaque",
+    answer: "Isaque",
+    hints: [
+      "DICA 1: Seu nascimento parecia impossível do ponto de vista humano.",
+      "DICA 2: Cresceu vendo exemplos de forte fé.",
+      "DICA 3: Participou de um acontecimento marcante em uma montanha.",
+      "DICA 4: Era filho de Abraão e Sara.",
+      "DICA 5: Seu nascimento cumpriu uma promessa feita por Jeová. — Gênesis 17:19.",
+    ],
+  },
+  {
+    id: "rebeca",
+    answer: "Rebeca",
+    hints: [
+      "DICA 1: Demonstrou hospitalidade a um viajante desconhecido.",
+      "DICA 2: Tomou uma decisão que mudou sua vida.",
+      "DICA 3: Casou-se com alguém que nunca havia visto.",
+      "DICA 4: Tornou-se esposa de Isaque.",
+      "DICA 5: Demonstrou generosidade e disposição para servir. — Gênesis 24:58.",
+    ],
+  },
+  {
+    id: "jaco",
+    answer: "Jacó",
+    hints: [
+      "DICA 1: Recebeu um novo nome mais tarde na vida.",
+      "DICA 2: Trabalhou muitos anos para formar sua família.",
+      "DICA 3: Teve um sonho envolvendo seres celestiais.",
+      "DICA 4: Tornou-se pai das doze tribos de Israel.",
+      "DICA 5: Recebeu o nome Israel após uma experiência marcante. — Gênesis 32:28.",
+    ],
+  },
+  {
+    id: "esau",
+    answer: "Esaú",
+    hints: [
+      "DICA 1: Gostava de atividades ao ar livre.",
+      "DICA 2: Fez uma troca que teve consequências duradouras.",
+      "DICA 3: Era irmão gêmeo de uma figura importante da história bíblica.",
+      "DICA 4: Vendeu seu direito de primogenitura.",
+      "DICA 5: Trocou um privilégio valioso por algo momentâneo. — Gênesis 25:33.",
+    ],
+  },
+  {
+    id: "raquel",
+    answer: "Raquel",
+    hints: [
+      "DICA 1: Era muito estimada por alguém que trabalhou anos para se casar com ela.",
+      "DICA 2: Viveu em uma família marcada por rivalidades.",
+      "DICA 3: Tornou-se mãe de dois filhos que tiveram destaque na história de Israel.",
+      "DICA 4: Foi esposa de Jacó.",
+      "DICA 5: Recebeu a bênção de ter filhos após um longo período de espera. — Gênesis 30:22.",
+    ],
+  },
+  {
+    id: "lia",
+    answer: "Lia",
+    hints: [
+      "DICA 1: Seu casamento aconteceu em circunstâncias inesperadas.",
+      "DICA 2: Teve vários filhos que se tornaram antepassados de tribos de Israel.",
+      "DICA 3: Expressou gratidão a Jeová em diversas ocasiões.",
+      "DICA 4: Era irmã de Raquel.",
+      "DICA 5: Demonstrou gratidão a Jeová em diferentes momentos da vida. — Gênesis 29:35.",
+    ],
+  },
+  {
+    id: "benjamim",
+    answer: "Benjamim",
+    hints: [
+      "DICA 1: Seu nascimento esteve ligado a um momento triste para sua família.",
+      "DICA 2: Era o filho mais novo de seu pai.",
+      "DICA 3: Recebeu grande atenção de um irmão que ocupava posição importante no Egito.",
+      "DICA 4: Era irmão de José.",
+      "DICA 5: Foi o filho mais novo de Jacó e teve grande importância para sua família. — Gênesis 42:13.",
+    ],
+  },
+  {
+    id: "arao",
+    answer: "Arão",
+    hints: [
+      "DICA 1: Serviu como porta-voz de alguém que se sentia inseguro para falar.",
+      "DICA 2: Presenciou acontecimentos extraordinários no Egito.",
+      "DICA 3: Recebeu uma importante designação religiosa.",
+      "DICA 4: Foi o primeiro sumo sacerdote de Israel.",
+      "DICA 5: Serviu como porta-voz de Moisés diante do povo e de Faraó. — Êxodo 4:16.",
+    ],
+  },
+  {
+    id: "miria",
+    answer: "Miriã",
+    hints: [
+      "DICA 1: Demonstrou iniciativa ainda quando era jovem.",
+      "DICA 2: Acompanhou de perto um acontecimento envolvendo um bebê em perigo.",
+      "DICA 3: Participou de celebrações após uma grande libertação.",
+      "DICA 4: Era irmã de Moisés.",
+      "DICA 5: Participou da celebração após a libertação de Israel no mar Vermelho. — Êxodo 15:20.",
+    ],
+  },
+  {
+    id: "josue",
+    answer: "Josué",
+    hints: [
+      "DICA 1: Serviu durante anos ao lado de um importante líder.",
+      "DICA 2: Demonstrou confiança em Jeová quando muitos tiveram medo.",
+      "DICA 3: Recebeu a responsabilidade de conduzir uma nação.",
+      "DICA 4: Liderou Israel na entrada na Terra Prometida.",
+      "DICA 5: Foi encorajado a ser forte e corajoso ao liderar o povo de Jeová.",
+    ],
+  },
+  {
+    id: "raabe",
+    answer: "Raabe",
+    hints: [
+      "DICA 1: Morava em uma cidade que enfrentaria um grande julgamento.",
+      "DICA 2: Demonstrou fé apesar de não fazer parte originalmente do povo de Israel.",
+      "DICA 3: Ajudou visitantes que estavam em uma missão importante.",
+      "DICA 4: Foi poupada quando Jericó caiu.",
+      "DICA 5: Demonstrou fé em Jeová ao proteger os espias israelitas. — Josué 2:11.",
+    ],
+  },
+  {
+    id: "sansao",
+    answer: "Sansão",
+    hints: [
+      "DICA 1: Seu nascimento foi anunciado antes que ele viesse ao mundo.",
+      "DICA 2: Recebeu uma designação especial desde jovem.",
+      "DICA 3: Ficou conhecido por sua força extraordinária.",
+      "DICA 4: Derrotou muitos inimigos de Israel.",
+      "DICA 5: Recebeu força extraordinária por meio do espírito de Jeová. — Juízes 13:25.",
+    ],
+  },
+  {
+    id: "jefte",
+    answer: "Jefté",
+    hints: [
+      "DICA 1: Enfrentou rejeição dentro da própria família.",
+      "DICA 2: Tornou-se líder apesar de um começo difícil.",
+      "DICA 3: Foi chamado para ajudar Israel em um período de crise.",
+      "DICA 4: Serviu como juiz em Israel.",
+      "DICA 5: Liderou Israel depois de superar rejeição e dificuldades familiares. — Juízes 11:27.",
+    ],
+  },
+  {
+    id: "ana",
+    answer: "Ana",
+    hints: [
+      "DICA 1: Enfrentou por muitos anos uma situação que lhe causava tristeza.",
+      "DICA 2: Fez uma oração muito sincera a Jeová.",
+      "DICA 3: Cumpriu fielmente uma promessa que havia feito.",
+      "DICA 4: Foi mãe de Samuel.",
+      "DICA 5: Foi atendida por Jeová depois de fazer uma oração sincera. — 1 Samuel 1.",
+    ],
+  },
+  {
+    id: "saul",
+    answer: "Saul",
+    hints: [
+      "DICA 1: Inicialmente demonstrava humildade diante de uma grande responsabilidade.",
+      "DICA 2: Recebeu uma designação importante por meio de um profeta.",
+      "DICA 3: Permitiu que a desobediência prejudicasse seu relacionamento com Jeová.",
+      "DICA 4: Foi o primeiro rei de Israel.",
+      "DICA 5: Perdeu o favor de Jeová por causa da desobediência. — 1 Samuel 15:22.",
+    ],
+  },
+  {
+    id: "jonatas",
+    answer: "Jônatas",
+    hints: [
+      "DICA 1: Era filho de uma pessoa muito poderosa.",
+      "DICA 2: Demonstrou coragem em batalhas importantes.",
+      "DICA 3: Colocou a amizade acima de interesses pessoais.",
+      "DICA 4: Foi amigo leal de Davi.",
+      "DICA 5: Demonstrou amizade e lealdade extraordinárias. — 1 Samuel 18:1.",
+    ],
+  },
+  {
+    id: "nata",
+    answer: "Natã",
+    hints: [
+      "DICA 1: Recebeu mensagens importantes de Jeová.",
+      "DICA 2: Precisou transmitir uma repreensão a alguém muito influente.",
+      "DICA 3: Demonstrou coragem ao falar a verdade.",
+      "DICA 4: Foi profeta nos dias de Davi.",
+      "DICA 5: Transmitiu com coragem uma mensagem de Jeová a um rei. — 2 Samuel 12:7.",
+    ],
+  },
+  {
+    id: "salomao",
+    answer: "Salomão",
+    hints: [
+      "DICA 1: Recebeu uma oportunidade incomum para fazer um pedido a Jeová.",
+      "DICA 2: Ficou conhecido por uma qualidade que atraía pessoas de longe.",
+      "DICA 3: Supervisionou uma construção muito importante.",
+      "DICA 4: Foi rei de Israel.",
+      "DICA 5: Recebeu de Jeová sabedoria extraordinária. — 1 Reis 3:9.",
+    ],
+  },
+  {
+    id: "roboao",
+    answer: "Roboão",
+    hints: [
+      "DICA 1: Herdou uma posição de grande destaque.",
+      "DICA 2: Recebeu conselhos de grupos diferentes.",
+      "DICA 3: Sua decisão teve consequências para toda uma nação.",
+      "DICA 4: Reinou após Salomão.",
+      "DICA 5: Tomou uma decisão dura que dividiu o reino. — 1 Reis 12:14.",
+    ],
+  },
+  {
+    id: "jeroboao",
+    answer: "Jeroboão",
+    hints: [
+      "DICA 1: Recebeu uma promessa relacionada ao governo de parte de uma nação.",
+      "DICA 2: Teve a oportunidade de dar um bom exemplo ao povo.",
+      "DICA 3: Tomou decisões que influenciaram muitos outros.",
+      "DICA 4: Tornou-se rei do reino de dez tribos.",
+      "DICA 5: Recebeu uma oportunidade importante, mas suas escolhas prejudicaram o povo. — 1 Reis 11:38.",
+    ],
+  },
+  {
+    id: "acabe",
+    answer: "Acabe",
+    hints: [
+      "DICA 1: Governou durante um período difícil para a adoração verdadeira.",
+      "DICA 2: Sofreu forte influência dentro da própria casa.",
+      "DICA 3: Entrou em conflito com um importante profeta.",
+      "DICA 4: Foi rei de Israel.",
+      "DICA 5: Ficou conhecido por fazer o que era mau aos olhos de Jeová. — 1 Reis 21:25.",
+    ],
+  },
+  {
+    id: "jezabel",
+    answer: "Jezabel",
+    hints: [
+      "DICA 1: Incentivou práticas contrárias à adoração verdadeira.",
+      "DICA 2: Exerceu grande influência sobre um governante.",
+      "DICA 3: Opos-se aos servos de Jeová.",
+      "DICA 4: Era esposa do rei Acabe.",
+      "DICA 5: Promoveu a adoração falsa e se opôs aos servos de Jeová. — 1 Reis 18.",
+    ],
+  },
+  {
+    id: "obadias",
+    answer: "Obadias",
+    hints: [
+      "DICA 1: Serviu em uma posição importante dentro do governo.",
+      "DICA 2: Demonstrou coragem em tempos perigosos.",
+      "DICA 3: Protegeu adoradores de Jeová quando suas vidas estavam ameaçadas.",
+      "DICA 4: Viveu nos dias de Acabe.",
+      "DICA 5: Protegeu profetas de Jeová em uma época perigosa. — 1 Reis 18:13.",
+    ],
+  },
+  {
+    id: "ezequias",
+    answer: "Ezequias",
+    hints: [
+      "DICA 1: Promoveu mudanças positivas na adoração verdadeira.",
+      "DICA 2: Enfrentou ameaças de uma potência mundial.",
+      "DICA 3: Recorreu a Jeová em momentos de grande pressão.",
+      "DICA 4: Foi rei de Judá.",
+      "DICA 5: Depositou confiança em Jeová diante de uma ameaça poderosa. — 2 Reis 18:5.",
+    ],
+  },
+  {
+    id: "josias",
+    answer: "Josias",
+    hints: [
+      "DICA 1: Assumiu uma grande responsabilidade ainda muito jovem.",
+      "DICA 2: Demonstrou interesse pela adoração verdadeira desde cedo.",
+      "DICA 3: Promoveu uma ampla restauração espiritual em sua nação.",
+      "DICA 4: Foi rei de Judá.",
+      "DICA 5: Promoveu uma grande restauração da adoração verdadeira a Jeová. — 2 Reis 23:25.",
+    ],
+  },
+  {
+    id: "isaias",
+    answer: "Isaías",
+    hints: [
+      "DICA 1: Recebeu uma visão impressionante envolvendo o trono celestial.",
+      "DICA 2: Serviu durante o reinado de vários reis.",
+      "DICA 3: Registrou muitas profecias sobre o Messias.",
+      "DICA 4: Foi profeta em Judá.",
+      "DICA 5: Aceitou prontamente uma designação dada por Jeová.",
+    ],
+  },
+  {
+    id: "jeremias",
+    answer: "Jeremias",
+    hints: [
+      "DICA 1: Sentia-se jovem e inexperiente para a missão que recebeu.",
+      "DICA 2: Transmitiu mensagens difíceis durante muitos anos.",
+      "DICA 3: Continuou fiel apesar da oposição constante.",
+      "DICA 4: Foi profeta antes da destruição de Jerusalém.",
+      "DICA 5: Continuou transmitindo mensagens de Jeová apesar da oposição.",
+    ],
+  },
+  {
+    id: "ezequiel",
+    answer: "Ezequiel",
+    hints: [
+      "DICA 1: Recebeu visões extraordinárias enquanto estava longe de sua terra.",
+      "DICA 2: Usou ilustrações e encenações para transmitir mensagens.",
+      "DICA 3: Profetizou durante o exílio babilônico.",
+      "DICA 4: Viu uma visão de um vale cheio de ossos.",
+      "DICA 5: Recebeu visões marcantes de Jeová durante o exílio babilônico.",
+    ],
+  },
+  {
+    id: "oseias",
+    answer: "Oséias",
+    hints: [
+      "DICA 1: Sua própria vida serviu como ilustração de uma mensagem espiritual.",
+      "DICA 2: Transmitiu advertências ao reino de Israel.",
+      "DICA 3: Destacou o amor leal de Jeová.",
+      "DICA 4: Foi profeta do reino das dez tribos.",
+      "DICA 5: Sua vida serviu como ilustração de uma mensagem de Jeová.",
+    ],
+  },
+  {
+    id: "joel",
+    answer: "Joel",
+    hints: [
+      "DICA 1: Descreveu uma devastação que afetou plantações e alimentos.",
+      "DICA 2: Incentivou o povo a voltar para Jeová.",
+      "DICA 3: Registrou uma importante profecia sobre o espírito santo.",
+      "DICA 4: Foi profeta em Judá.",
+      "DICA 5: Registrou uma profecia sobre o derramamento do espírito santo.",
+    ],
+  },
+  {
+    id: "amos",
+    answer: "Amós",
+    hints: [
+      "DICA 1: Exercia uma ocupação simples antes de receber sua designação.",
+      "DICA 2: Não pertencia originalmente ao grupo dos profetas.",
+      "DICA 3: Denunciou injustiças e corrupção.",
+      "DICA 4: Profetizou contra o reino de Israel.",
+      "DICA 5: Defendeu a justiça de Jeová e denunciou a opressão.",
+    ],
+  },
+  {
+    id: "miqueias",
+    answer: "Miqueias",
+    hints: [
+      "DICA 1: Viveu na mesma época de um profeta muito conhecido.",
+      "DICA 2: Registrou detalhes sobre o local de nascimento do Messias.",
+      "DICA 3: Falou contra a opressão e a injustiça.",
+      "DICA 4: Foi profeta em Judá.",
+      "DICA 5: Registrou detalhes proféticos relacionados ao Messias.",
+    ],
+  },
+  {
+    id: "naum",
+    answer: "Naum",
+    hints: [
+      "DICA 1: Sua mensagem envolvia uma cidade famosa da antiguidade.",
+      "DICA 2: Anunciou a queda de uma potência opressora.",
+      "DICA 3: Destacou a justiça de Jeová.",
+      "DICA 4: Profetizou contra Nínive.",
+      "DICA 5: Anunciou a queda de uma potência opressora, destacando a justiça de Jeová.",
+    ],
+  },
+  {
+    id: "habacuque",
+    answer: "Habacuque",
+    hints: [
+      "DICA 1: Fez perguntas sinceras a Jeová sobre acontecimentos difíceis.",
+      "DICA 2: Recebeu respostas relacionadas a eventos futuros.",
+      "DICA 3: Demonstrou confiança mesmo diante de circunstâncias adversas.",
+      "DICA 4: Foi profeta em Judá.",
+      "DICA 5: Demonstrou confiança em Jeová mesmo diante de circunstâncias difíceis.",
+    ],
+  },
+  {
+    id: "sofonias",
+    answer: "Sofonias",
+    hints: [
+      "DICA 1: Viveu durante o reinado de um rei que promoveu reformas espirituais.",
+      "DICA 2: Alertou sobre um período de julgamento divino.",
+      "DICA 3: Incentivou as pessoas a buscar a justiça e a humildade.",
+      "DICA 4: Foi profeta em Judá.",
+      "DICA 5: Incentivou as pessoas mansas a buscar a Jeová.",
+    ],
+  },
+  {
+    id: "ageu",
+    answer: "Ageu",
+    hints: [
+      "DICA 1: Serviu após o retorno dos judeus do exílio.",
+      "DICA 2: Incentivou uma importante obra que havia sido interrompida.",
+      "DICA 3: Exortou o povo a reorganizar suas prioridades.",
+      "DICA 4: Ajudou a motivar a reconstrução do templo.",
+      "DICA 5: Incentivou o povo de Jeová a reorganizar prioridades e reconstruir o templo.",
+    ],
+  },
+  {
+    id: "zacarias",
+    answer: "Zacarias",
+    hints: [
+      "DICA 1: Recebeu várias visões simbólicas.",
+      "DICA 2: Trabalhou junto com outro profeta após o exílio.",
+      "DICA 3: Registrou profecias sobre o Messias.",
+      "DICA 4: Incentivou a reconstrução do templo.",
+      "DICA 5: Recebeu visões simbólicas de Jeová e incentivou a reconstrução do templo.",
+    ],
+  },
+  {
+    id: "malaquias",
+    answer: "Malaquias",
+    hints: [
+      "DICA 1: Viveu após a reconstrução do templo.",
+      "DICA 2: Corrigiu atitudes erradas entre sacerdotes e o povo.",
+      "DICA 3: Falou sobre um mensageiro que prepararia o caminho.",
+      "DICA 4: Foi um dos últimos profetas das Escrituras Hebraicas.",
+      "DICA 5: Transmitiu mensagens corretivas de Jeová ao Seu povo.",
+    ],
+  },
+  {
+    id: "esdras",
+    answer: "Esdras",
+    hints: [
+      "DICA 1: Tinha profundo conhecimento da Lei de Deus.",
+      "DICA 2: Liderou um grupo em uma longa viagem.",
+      "DICA 3: Trabalhou para fortalecer a espiritualidade do povo.",
+      "DICA 4: Era sacerdote e escriba.",
+      "DICA 5: Preparou o coração para estudar, praticar e ensinar a Lei de Jeová.",
+    ],
+  },
+  {
+    id: "neemias",
+    answer: "Neemias",
+    hints: [
+      "DICA 1: Ocupava uma posição de confiança em uma corte estrangeira.",
+      "DICA 2: Ficou profundamente triste ao receber certas notícias.",
+      "DICA 3: Liderou um importante projeto apesar da oposição.",
+      "DICA 4: Supervisionou a reconstrução dos muros de Jerusalém.",
+      "DICA 5: Confiou na alegria de Jeová ao liderar a reconstrução dos muros. — Neemias 8:10.",
+    ],
+  },
+  {
+    id: "mordecai",
+    answer: "Mordecai",
+    hints: [
+      "DICA 1: Criou uma jovem que mais tarde recebeu uma posição importante.",
+      "DICA 2: Descobriu uma conspiração contra um governante.",
+      "DICA 3: Recusou-se a prestar honra inadequada a um homem poderoso.",
+      "DICA 4: Ajudou a salvar seu povo.",
+      "DICA 5: Ajudou Ester a agir com coragem para salvar seu povo. — Ester 4:14.",
+    ],
+  },
+  {
+    id: "jose_marido_maria",
+    answer: "José",
+    hints: [
+      "DICA 1: Trabalhava em uma profissão manual.",
+      "DICA 2: Recebeu orientação divina por meio de sonhos.",
+      "DICA 3: Protegeu sua família em circunstâncias perigosas.",
+      "DICA 4: Foi o pai adotivo de Jesus.",
+      "DICA 5: Obedeceu às orientações de Jeová e protegeu sua família. — Mateus 1:24.",
+    ],
+  },
+  {
+    id: "isabel",
+    answer: "Isabel",
+    hints: [
+      "DICA 1: Era parente de uma mulher muito conhecida nas Escrituras Gregas Cristãs Cristãs.",
+      "DICA 2: Servia a Jeová fielmente junto com seu marido.",
+      "DICA 3: Teve um filho apesar da idade avançada.",
+      "DICA 4: Foi mãe de João Batista.",
+      "DICA 5: Reconheceu a bênção de Jeová em um nascimento inesperado. — Lucas 1:45.",
+    ],
+  },
+  {
+    id: "zacarias_pai_joao",
+    answer: "Zacarias",
+    hints: [
+      "DICA 1: Servia regularmente em uma designação sagrada.",
+      "DICA 2: Recebeu uma visita angelical enquanto realizava suas funções.",
+      "DICA 3: Temporariamente perdeu a capacidade de falar.",
+      "DICA 4: Foi pai de João Batista.",
+      "DICA 5: Recebeu uma mensagem angelical sobre o nascimento de seu filho. — Lucas 1:13.",
+    ],
+  },
+  {
+    id: "joao_batista",
+    answer: "João Batista",
+    hints: [
+      "DICA 1: Levava uma vida simples e incomum.",
+      "DICA 2: Incentivava as pessoas ao arrependimento.",
+      "DICA 3: Preparou o caminho para alguém maior do que ele.",
+      "DICA 4: Batizou Jesus.",
+      "DICA 5: Preparou o caminho para Jesus e destacou a importância do Messias.",
+    ],
+  },
+  {
+    id: "andre",
+    answer: "André",
+    hints: [
+      "DICA 1: Tinha um irmão que se tornou muito conhecido entre os apóstolos.",
+      "DICA 2: Antes de seguir Jesus, ouviu a mensagem de outro pregador.",
+      "DICA 3: Gostava de levar pessoas até Jesus.",
+      "DICA 4: Foi um dos primeiros apóstolos.",
+      "DICA 5: Levou outras pessoas até Jesus logo depois de conhecê-lo. — João 1:41.",
+    ],
+  },
+  {
+    //parei aqui
+    id: "tiago_filho_zebedeu",
+    answer: "Tiago",
+    hints: [
+      "DICA 1: Trabalhava com familiares antes de seguir Jesus.",
+      "DICA 2: Fazia parte de um grupo mais próximo do Mestre.",
+      "DICA 3: Recebeu um apelido junto com seu irmão.",
+      "DICA 4: Era filho de Zebedeu.",
+      "DICA 5: Recebeu um apelido junto com seu irmão por causa de seu temperamento marcante. — Marcos 3:17.",
+    ],
+  },
+  {
+    id: "joao_apostolo",
+    answer: "João",
+    hints: [
+      "DICA 1: Teve uma relação muito próxima com Jesus.",
+      "DICA 2: Escreveu um Evangelho, cartas e um livro profético.",
+      "DICA 3: Viveu mais tempo do que a maioria dos apóstolos.",
+      "DICA 4: Recebeu a Revelação em uma ilha.",
+      "DICA 5: Escreveu sobre o amor de Jeová e recebeu a Revelação.",
+    ],
+  },
+  {
+    id: "filipe",
+    answer: "Filipe",
+    hints: [
+      "DICA 1: Foi chamado diretamente por Jesus.",
+      "DICA 2: Apresentou um amigo ao Messias.",
+      "DICA 3: Fez perguntas que levaram a importantes ensinamentos.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Convidou outros a conhecerem Jesus por si mesmos. — João 1:46.",
+    ],
+  },
+  {
+    id: "bartolomeu",
+    answer: "Bartolomeu",
+    hints: [
+      "DICA 1: Também é conhecido por outro nome nos Evangelhos.",
+      "DICA 2: Inicialmente tinha dúvidas sobre a origem do Messias.",
+      "DICA 3: Recebeu um elogio incomum de Jesus.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Recebeu de Jesus um elogio por sua sinceridade. — João 1:47.",
+    ],
+  },
+  {
+    id: "tome",
+    answer: "Tomé",
+    hints: [
+      "DICA 1: Ficou conhecido por uma reação específica a uma notícia extraordinária.",
+      "DICA 2: Desejava evidências antes de aceitar certas informações.",
+      "DICA 3: Mais tarde expressou forte convicção.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Passou de dúvida para forte convicção depois de ver evidências. — João 20:28.",
+    ],
+  },
+  {
+    id: "mateus",
+    answer: "Mateus",
+    hints: [
+      "DICA 1: Trabalhava em uma profissão pouco apreciada por muitos judeus.",
+      "DICA 2: Abandonou sua atividade para seguir Jesus.",
+      "DICA 3: Registrou diversos detalhes sobre profecias cumpridas.",
+      "DICA 4: Escreveu um dos Evangelhos.",
+      "DICA 5: Abandonou sua profissão para seguir Jesus.",
+    ],
+  },
+  {
+    id: "tiago_filho_alfeu",
+    answer: "Tiago",
+    hints: [
+      "DICA 1: É mencionado em listas dos apóstolos.",
+      "DICA 2: Compartilha o mesmo nome de outro apóstolo mais conhecido.",
+      "DICA 3: Poucos detalhes específicos sobre sua vida foram registrados.",
+      "DICA 4: Era filho de Alfeu.",
+      "DICA 5: É mencionado entre os apóstolos escolhidos por Jesus. — Mateus 10:3.",
+    ],
+  },
+  {
+    id: "judas_tadeu",
+    answer: "Judas Tadeu",
+    hints: [
+      "DICA 1: Compartilhava um nome que poderia ser confundido com outro discípulo.",
+      "DICA 2: Fez uma pergunta importante durante a última noite antes da morte de Jesus.",
+      "DICA 3: Também era chamado por outro nome.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Fez uma pergunta importante durante a última noite de Jesus com os apóstolos. — João 14:22.",
+    ],
+  },
+  {
+    id: "simao_zeloso",
+    answer: "Simão, o Zeloso",
+    hints: [
+      "DICA 1: Antes de seguir Jesus, era associado a um grupo com fortes convicções.",
+      "DICA 2: Conviveu de perto com homens de origens muito diferentes da sua.",
+      "DICA 3: Foi escolhido pessoalmente por Jesus.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Foi escolhido por Jesus para fazer parte dos doze apóstolos. — Lucas 6:15.",
+    ],
+  },
+  {
+    id: "matias",
+    answer: "Matias",
+    hints: [
+      "DICA 1: Acompanhou de perto acontecimentos importantes do ministério de Jesus.",
+      "DICA 2: Foi considerado para uma responsabilidade especial após a morte de um discípulo.",
+      "DICA 3: Precisava atender requisitos específicos para sua designação.",
+      "DICA 4: Foi escolhido para completar o grupo dos doze apóstolos.",
+      "DICA 5: Foi escolhido para completar o grupo dos doze apóstolos. — Atos 1:26.",
+    ],
+  },
+  {
+    id: "estevao",
+    answer: "Estêvão",
+    hints: [
+      "DICA 1: Era conhecido por sua fé e sabedoria.",
+      "DICA 2: Realizou obras impressionantes entre o povo.",
+      "DICA 3: Fez um discurso marcante diante de opositores.",
+      "DICA 4: Foi o primeiro mártir cristão mencionado na Bíblia.",
+      "DICA 5: Manteve a fé mesmo diante de forte oposição. — Atos 7:59.",
+    ],
+  },
+  {
+    id: "barnabe",
+    answer: "Barnabé",
+    hints: [
+      "DICA 1: Recebeu um apelido que refletia sua personalidade.",
+      "DICA 2: Ajudou irmãos que precisavam de encorajamento.",
+      "DICA 3: Trabalhou por um período ao lado de Paulo.",
+      "DICA 4: Foi missionário cristão do primeiro século.",
+      "DICA 5: Ficou conhecido por encorajar e apoiar os irmãos. — Atos 4:36.",
     ],
   },
   {
     id: "silas",
     answer: "Silas",
     hints: [
-      "DICA 1: Era considerado um dos homens de destaque entre os irmãos em Jerusalém.",
-      "DICA 2: Substituiu um antigo companheiro de viagem missionária de Paulo.",
-      "DICA 3: Foi espancado publicamente e jogado numa prisão numa cidade da Macedônia.",
-      "DICA 4: Cantava à meia-noite, mesmo acorrentado, enquanto outros presos ouviam.",
-      "DICA 5: Um terremoto abriu as portas da prisão onde estava com Paulo. — Atos 16:23, 25, 26.",
+      "DICA 1: Participou de viagens missionárias importantes.",
+      "DICA 2: Enfrentou perseguição por causa de sua fé.",
+      "DICA 3: Louvou a Jeová em circunstâncias difíceis.",
+      "DICA 4: Foi companheiro de Paulo.",
+      "DICA 5: Louvou a Jeová mesmo em circunstâncias difíceis. — Atos 16:25.",
     ],
   },
   {
-    id: "gamaliel",
-    answer: "Gamaliel",
+    id: "lidia",
+    answer: "Lídia",
     hints: [
-      "DICA 1: Era um mestre da Lei respeitado por todo o povo judeu.",
-      "DICA 2: Aconselhou paciência quando o tribunal queria matar apóstolos presos.",
-      "DICA 3: Lembrou de outros movimentos anteriores que haviam desaparecido sozinhos.",
-      "DICA 4: Foi professor de um jovem fariseu que mais tarde se tornaria apóstolo cristão.",
-      "DICA 5: Foi instrutor de Paulo. — Atos 5:34-39; 22:3.",
+      "DICA 1: Trabalhava com artigos de alto valor.",
+      "DICA 2: Demonstrou hospitalidade aos servos de Jeová.",
+      "DICA 3: Aceitou prontamente a mensagem cristã.",
+      "DICA 4: Foi uma das primeiras cristãs da Europa mencionadas na Bíblia.",
+      "DICA 5: Aceitou a mensagem cristã e demonstrou hospitalidade. — Atos 16:14.",
     ],
   },
   {
-    id: "sergio_paulo",
-    answer: "Sérgio Paulo",
+    id: "aquila",
+    answer: "Áquila",
     hints: [
-      "DICA 1: Governava uma ilha do Mediterrâneo em nome do Império Romano.",
-      "DICA 2: Tinha um conselheiro pessoal que se opunha à pregação cristã que ele queria ouvir.",
-      "DICA 3: Presenciou esse conselheiro ficar cego na própria frente.",
-      "DICA 4: Ficou impressionado com o poder por trás do ensino que acabara de testemunhar.",
-      "DICA 5: Tornou-se crente depois de ouvir Barnabé e Paulo. — Atos 13:8-12.",
+      "DICA 1: Trabalhava na mesma profissão de um conhecido apóstolo.",
+      "DICA 2: Mudou de cidade devido a acontecimentos políticos.",
+      "DICA 3: Serviu fielmente ao lado de sua esposa.",
+      "DICA 4: Foi colaborador de Paulo.",
+      "DICA 5: Serviu fielmente ao lado de sua esposa no apoio à congregação. — Atos 18:2.",
     ],
   },
   {
-    id: "crispo",
-    answer: "Crispo",
+    id: "priscila",
+    answer: "Priscila",
     hints: [
-      "DICA 1: Ocupava uma posição de destaque numa sinagoga de Corinto.",
-      "DICA 2: Sua decisão de aceitar a fé cristã influenciou toda a própria casa.",
-      "DICA 3: Foi um dos poucos que Paulo mesmo batizou naquela cidade.",
-      "DICA 4: Sua conversão aconteceu logo depois que Paulo deixou de pregar na sinagoga local.",
-      "DICA 5: Tornou-se discípulo em Corinto. — Atos 18:7, 8.",
-    ],
-  },
-  {
-    id: "sostenes",
-    answer: "Sóstenes",
-    hints: [
-      "DICA 1: Também ocupava um cargo de liderança na mesma sinagoga de Corinto.",
-      "DICA 2: Foi espancado por uma multidão bem em frente ao tribunal local.",
-      "DICA 3: O próprio juiz do caso não deu importância nenhuma ao que aconteceu com ele.",
-      "DICA 4: Mais tarde, aparece mencionado ao lado de Paulo numa saudação de carta.",
-      "DICA 5: É citado por Paulo no início de uma carta aos coríntios. — Atos 18:17.",
-    ],
-  },
-  {
-    id: "galio",
-    answer: "Gálio",
-    hints: [
-      "DICA 1: Exercia autoridade romana numa importante província do sul da Grécia.",
-      "DICA 2: Precisou julgar uma acusação levantada contra um apóstolo por líderes religiosos locais.",
-      "DICA 3: Considerou que o caso era sobre religião, e não sobre crime propriamente.",
-      "DICA 4: Expulsou os acusadores do tribunal sem sequer ouvir a defesa do réu.",
-      "DICA 5: Recusou-se a condenar Paulo em Corinto. — Atos 18:14, 15.",
-    ],
-  },
-  {
-    id: "agabo",
-    answer: "Ágabo",
-    hints: [
-      "DICA 1: Anunciou, com antecedência, uma grande fome que se espalharia pelo império.",
-      "DICA 2: Numa outra ocasião, amarrou as próprias mãos e pés com o cinto de outra pessoa.",
-      "DICA 3: Fez isso para ilustrar o que aconteceria ao dono daquele cinto em Jerusalém.",
-      "DICA 4: Sua profecia não impediu Paulo de seguir viagem mesmo assim.",
-      "DICA 5: Foi um profeta cristão do primeiro século. — Atos 11:28; 21:10, 11.",
-    ],
-  },
-  {
-    id: "jasao",
-    answer: "Jasão",
-    hints: [
-      "DICA 1: Abriu a própria casa em Tessalônica para hospedar missionários recém-chegados.",
-      "DICA 2: Uma multidão enfurecida invadiu sua casa procurando por seus hóspedes.",
-      "DICA 3: Foi arrastado, no lugar deles, diante das autoridades da cidade.",
-      "DICA 4: Precisou pagar uma garantia em dinheiro só para ser liberado.",
-      "DICA 5: Hospedou Paulo e Silas mesmo correndo risco pessoal. — Atos 17:5, 6, 9.",
-    ],
-  },
-  {
-    id: "tito",
-    answer: "Tito",
-    hints: [
-      "DICA 1: Não era judeu de nascimento, mas se tornou cristão e colaborador próximo de Paulo.",
-      "DICA 2: Foi levado a Jerusalém como exemplo de que gentios não precisavam ser circuncidados.",
-      "DICA 3: Recebeu a missão de organizar congregações espalhadas por uma ilha conhecida por conflitos internos.",
-      "DICA 4: Trouxe boas notícias que aliviaram profundamente a ansiedade de Paulo.",
-      "DICA 5: Recebeu de Paulo instruções para deixar tudo em ordem em Creta. — 2 Coríntios 8:23.",
-    ],
-  },
-  {
-    id: "filemon",
-    answer: "Filêmon",
-    hints: [
-      "DICA 1: Sua casa servia de ponto de encontro para uma congregação inteira.",
-      "DICA 2: Um antigo escravo seu havia fugido, causando-lhe algum prejuízo.",
-      "DICA 3: Recebeu, tempos depois, uma carta bem pessoal com um pedido delicado.",
-      "DICA 4: Foi convidado a receber esse ex-escravo de volta como um irmão na fé.",
-      "DICA 5: Recebeu de Paulo um apelo em favor de um escravo fugitivo chamado Onésimo. — carta pessoal de Paulo registrada nas Escrituras Gregas Cristãs.",
-    ],
-  },
-  {
-    id: "onesimo",
-    answer: "Onésimo",
-    hints: [
-      "DICA 1: Fugiu do próprio dono, possivelmente levando algo que não era seu.",
-      "DICA 2: Encontrou a fé cristã justamente enquanto o apóstolo Paulo estava preso.",
-      "DICA 3: Tornou-se tão útil ao apóstolo que ele hesitava em mandá-lo de volta.",
-      "DICA 4: Precisou voltar ao antigo dono, mas agora carregando uma carta de recomendação.",
-      "DICA 5: Era o escravo fugitivo a favor de quem Paulo escreveu a Filêmon. — Filêmon 10, 15, 16.",
+      "DICA 1: Trabalhou junto com seu marido no apoio à congregação cristã.",
+      "DICA 2: Ajudou uma pessoa instruída a compreender melhor a verdade.",
+      "DICA 3: Demonstrou hospitalidade e generosidade.",
+      "DICA 4: Era esposa de Áquila.",
+      "DICA 5: Ajudou outros a compreender melhor o caminho de Jeová. — Atos 18:26.",
     ],
   },
   {
     id: "epafrodito",
     answer: "Epafrodito",
     hints: [
-      "DICA 1: Foi enviado por uma congregação para entregar ajuda a um apóstolo preso.",
-      "DICA 2: Ficou tão doente durante a missão que quase morreu longe de casa.",
-      "DICA 3: Estava mais preocupado com a preocupação alheia do que com a própria saúde.",
-      "DICA 4: Arriscou a própria vida só para completar aquele serviço.",
-      "DICA 5: Levou ajuda de Filipos para Paulo. — Filipenses 2:25, 27, 30.",
+      "DICA 1: Recebeu uma missão para ajudar um apóstolo preso.",
+      "DICA 2: Ficou gravemente doente durante seu serviço.",
+      "DICA 3: Demonstrou grande abnegação.",
+      "DICA 4: Era colaborador de Paulo.",
+      "DICA 5: Arriscou a própria saúde para cumprir uma missão cristã. — Filipenses 2:30.",
     ],
   },
   {
-    id: "tiquico",
-    answer: "Tíquico",
+    id: "tito",
+    answer: "Tito",
     hints: [
-      "DICA 1: Fazia parte do grupo que acompanhava Paulo levando ofertas entre congregações.",
-      "DICA 2: Foi encarregado de entregar mais de uma carta inspirada a congregações diferentes.",
-      "DICA 3: Levava, além das cartas, notícias pessoais e ânimo de parte de Paulo.",
-      "DICA 4: Paulo confiava nele para representar seus próprios interesses quando estava ausente.",
-      "DICA 5: Levou cartas de Paulo às congregações de Éfeso e Colossos. — Colossenses 4:7, 8.",
+      "DICA 1: Recebeu importantes responsabilidades organizacionais.",
+      "DICA 2: Trabalhou em congregações que enfrentavam desafios.",
+      "DICA 3: Era um colaborador confiável de um apóstolo.",
+      "DICA 4: Recebeu uma carta inspirada que leva seu nome.",
+      "DICA 5: Recebeu responsabilidades importantes para fortalecer congregações.",
     ],
   },
   {
-    id: "epafras",
-    answer: "Epafras",
+    id: "filemom",
+    answer: "Filemom",
     hints: [
-      "DICA 1: Ajudou a fundar uma congregação numa cidade que ele mesmo talvez nunca tenha visitado com Paulo.",
-      "DICA 2: Chegou a ficar preso ao lado de Paulo por causa de sua atividade cristã.",
-      "DICA 3: Vivia se esforçando em oração por três congregações vizinhas ao mesmo tempo.",
-      "DICA 4: Trouxe boas notícias sobre o amor demonstrado por essas congregações.",
-      "DICA 5: Foi um colaborador fiel de Paulo em Colossos. — Colossenses 1:7; 4:12, 13.",
+      "DICA 1: Era conhecido por sua fé e amor cristão.",
+      "DICA 2: Sua casa servia como local de reunião para irmãos.",
+      "DICA 3: Recebeu uma carta pessoal inspirada.",
+      "DICA 4: Estava ligado à situação de Onésimo.",
+      "DICA 5: Foi incentivado a demonstrar amor cristão em uma situação pessoal.",
     ],
   },
   {
-    id: "aristarco",
-    answer: "Aristarco",
+    id: "onesimo",
+    answer: "Onésimo",
     hints: [
-      "DICA 1: Vinha de Tessalônica e viajava constantemente com Paulo.",
-      "DICA 2: Foi arrastado por uma multidão furiosa durante um tumulto em Éfeso.",
-      "DICA 3: Continuou ao lado de Paulo mesmo depois de tantos riscos assumidos.",
-      "DICA 4: Chegou a ser descrito como companheiro de prisão do próprio apóstolo.",
-      "DICA 5: Permaneceu leal a Paulo em viagens e dificuldades. — Atos 19:29; Colossenses 4:10.",
-    ],
-  },
-  {
-    id: "demas",
-    answer: "Demas",
-    hints: [
-      "DICA 1: Chegou a ser citado, lado a lado, com colaboradores fiéis de Paulo.",
-      "DICA 2: Seu nome aparece em pelo menos duas cartas diferentes escritas na prisão.",
-      "DICA 3: Com o tempo, algo do mundo passou a atraí-lo mais do que o serviço cristão.",
-      "DICA 4: Deixou Paulo sozinho justamente quando ele mais precisava de apoio.",
-      "DICA 5: Abandonou Paulo por amar o presente sistema de coisas. — 2 Timóteo 4:10.",
+      "DICA 1: Sua vida mudou drasticamente após conhecer a verdade cristã.",
+      "DICA 2: Estava ligado a uma carta muito pessoal das Escrituras.",
+      "DICA 3: Tornou-se valioso para alguém que antes não o conhecia.",
+      "DICA 4: Foi associado a Filemom.",
+      "DICA 5: Tornou-se útil no serviço cristão após mudar de vida. — Filemom 11.",
     ],
   },
   {
     id: "lucas",
     answer: "Lucas",
     hints: [
-      "DICA 1: Exercia a medicina antes, ou ao mesmo tempo, de acompanhar viagens missionárias.",
-      "DICA 2: Escreveu com riqueza de detalhes históricos, incluindo governantes e datas precisas.",
-      "DICA 3: Permaneceu ao lado de Paulo mesmo quando praticamente todos os outros o abandonaram.",
-      "DICA 4: Registrou o crescimento da congregação cristã depois da ascensão de Jesus.",
-      "DICA 5: Era descrito como o médico amado e companheiro fiel de Paulo. — Colossenses 4:14.",
+      "DICA 1: Acompanhou algumas viagens missionárias.",
+      "DICA 2: Demonstrou grande interesse por detalhes históricos.",
+      "DICA 3: Escreveu dois livros das Escrituras Gregas Cristãs Cristãs.",
+      "DICA 4: Era médico.",
+      "DICA 5: Foi conhecido como médico e companheiro de trabalho de Paulo. — Colossenses 4:14.",
     ],
   },
   {
     id: "marcos",
     answer: "Marcos",
     hints: [
-      "DICA 1: Sua própria casa em Jerusalém servia de ponto de encontro para cristãos.",
-      "DICA 2: Acompanhou missionários experientes ainda jovem, mas abandonou a viagem no meio do caminho.",
-      "DICA 3: Isso gerou um desentendimento tão sério que dois amigos próximos se separaram por causa dele.",
-      "DICA 4: Anos depois, foi chamado de volta por Paulo como alguém muito útil no serviço.",
-      "DICA 5: Voltou a ser considerado valioso no ministério depois desse episódio. — Atos 15:37-39; 2 Timóteo 4:11.",
+      "DICA 1: Teve uma oportunidade de servir ao lado de missionários experientes.",
+      "DICA 2: Cometeu erros, mas continuou útil no serviço a Jeová.",
+      "DICA 3: Mais tarde recuperou a confiança de importantes irmãos.",
+      "DICA 4: Escreveu um dos Evangelhos.",
+      "DICA 5: Voltou a ser útil no ministério depois de dificuldades anteriores. — 2 Timóteo 4:11.",
+    ],
+  },
+  {
+    id: "cornelio",
+    answer: "Cornélio",
+    hints: [
+      "DICA 1: Não era judeu de nascimento.",
+      "DICA 2: Era conhecido por suas orações e generosidade.",
+      "DICA 3: Recebeu uma visita incomum que mudou sua vida.",
+      "DICA 4: Foi um dos primeiros gentios a se tornar cristão.",
+      "DICA 5: Teve suas orações e generosidade lembradas por Jeová. — Atos 10:4.",
+    ],
+  },
+  {
+    id: "dorcas",
+    answer: "Dorcas",
+    hints: [
+      "DICA 1: Era conhecida por suas boas obras.",
+      "DICA 2: Ajudava pessoas necessitadas de maneira prática.",
+      "DICA 3: Sua morte causou grande tristeza entre muitos irmãos.",
+      "DICA 4: Voltou à vida por meio de um milagre.",
+      "DICA 5: Era conhecida por boas ações e ajuda prática aos necessitados. — Atos 9:36.",
+    ],
+  },
+  {
+    id: "eunice",
+    answer: "Eunice",
+    hints: [
+      "DICA 1: Exerceu forte influência espiritual sobre um jovem cristão.",
+      "DICA 2: Foi elogiada por sua fé sincera.",
+      "DICA 3: Transmitiu conhecimento das Escrituras desde a infância.",
+      "DICA 4: Era mãe de Timóteo.",
+      "DICA 5: Transmitiu fé sincera e conhecimento espiritual a Timóteo. — 2 Timóteo 1:5.",
+    ],
+  },
+  {
+    id: "loide",
+    answer: "Lóide",
+    hints: [
+      "DICA 1: Seu exemplo influenciou gerações.",
+      "DICA 2: Foi elogiada por sua fé genuína.",
+      "DICA 3: Ajudou na formação espiritual de um servo cristão conhecido.",
+      "DICA 4: Era avó de Timóteo.",
+      "DICA 5: Deixou um exemplo de fé que influenciou sua família. — 2 Timóteo 1:5.",
     ],
   },
   {
     id: "febe",
     answer: "Febe",
     hints: [
-      "DICA 1: Servia numa congregação portuária próxima a Corinto.",
-      "DICA 2: Ajudou muitos irmãos de forma prática, incluindo o próprio Paulo em algum momento.",
-      "DICA 3: Foi encarregada de levar pessoalmente uma carta muito importante até Roma.",
-      "DICA 4: Paulo pediu que ela fosse bem recebida e ajudada em qualquer coisa que precisasse lá.",
-      "DICA 5: É mencionada logo no início da carta aos Romanos. — Romanos 16:1, 2.",
+      "DICA 1: Recebeu elogios por seu serviço fiel.",
+      "DICA 2: Ajudou muitos irmãos de maneira prática.",
+      "DICA 3: Era bem conhecida entre os cristãos do primeiro século.",
+      "DICA 4: Servia na congregação de Cencreia.",
+      "DICA 5: Ajudou muitos irmãos de maneira prática na congregação. — Romanos 16:2.",
     ],
   },
   {
-    id: "eli",
-    answer: "Eli",
+    id: "melquisedeque",
+    answer: "Melquisedeque",
     hints: [
-      "DICA 1: Ocupava dois cargos importantes ao mesmo tempo, num centro de adoração.",
-      "DICA 2: Criou como se fosse próprio um menino entregue pela mãe ainda pequeno.",
-      "DICA 3: Não corrigiu a tempo a má conduta dos próprios filhos, que também serviam ali.",
-      "DICA 4: Caiu para trás e morreu ao ouvir que a arca sagrada tinha sido capturada.",
-      "DICA 5: Foi quem criou o menino que se tornaria profeta e juiz de Israel. — 1 Samuel 4:18.",
+      "DICA 1: Aparece brevemente em um relato muito antigo.",
+      "DICA 2: Exerceu duas funções importantes ao mesmo tempo.",
+      "DICA 3: Abençoou um homem de grande fé.",
+      "DICA 4: Foi rei e sacerdote.",
+      "DICA 5: Aparece como rei e sacerdote em um relato antigo. — Gênesis 14:18.",
     ],
   },
   {
-    id: "abner",
-    answer: "Abner",
+    id: "zacarias_pai_joao",
+    answer: "Zacarias",
     hints: [
-      "DICA 1: Comandava as forças armadas de um rei que perdeu o favor de Jeová.",
-      "DICA 2: Continuou apoiando a família desse rei mesmo depois da morte dele.",
-      "DICA 3: Entrou em conflito direto com o comandante do exército rival.",
-      "DICA 4: Foi morto de forma traiçoeira por vingança de sangue derramado antes.",
-      "DICA 5: Era o general de Saul e, depois, de um filho dele. — 2 Samuel 3:27.",
+      "DICA 1: Servia regularmente em uma importante função ligada à adoração.",
+      "DICA 2: Recebeu uma mensagem surpreendente enquanto cumpria suas responsabilidades.",
+      "DICA 3: Teve dificuldade em acreditar imediatamente no que ouviu.",
+      "DICA 4: Foi pai de João Batista.",
+      "DICA 5: Recebeu uma mensagem angelical sobre o nascimento de seu filho. — Lucas 1:13.",
     ],
   },
   {
-    id: "mefiboset",
-    answer: "Mefibosete",
+    id: "elisabete",
+    answer: "Elisabete",
     hints: [
-      "DICA 1: Ficou aleijado das duas pernas ainda criança, numa fuga apressada.",
-      "DICA 2: Era neto de um rei que perseguiu, por anos, o próprio pai de sua vítima.",
-      "DICA 3: Foi procurado por um novo rei, anos depois, por causa de uma promessa antiga.",
-      "DICA 4: Passou a comer sempre à mesa do rei, como se fosse um dos próprios filhos dele.",
-      "DICA 5: Era filho de Jônatas e recebeu bondade de Davi por causa do pacto entre os dois. — 2 Samuel 9:13.",
+      "DICA 1: Era conhecida por sua conduta justa diante de Jeová.",
+      "DICA 2: Passou muitos anos sem ter filhos.",
+      "DICA 3: Recebeu uma bênção inesperada já em idade avançada.",
+      "DICA 4: Foi mãe de João Batista.",
+      "DICA 5: Recebeu uma bênção inesperada depois de muitos anos sem filhos. — Lucas 1:25.",
     ],
   },
   {
-    id: "mical",
-    answer: "Mical",
+    id: "joao_batista",
+    answer: "João Batista",
     hints: [
-      "DICA 1: Era filha de um rei que via o próprio genro com desconfiança.",
-      "DICA 2: Ajudou o marido a escapar por uma janela, escondendo-o com um truque.",
-      "DICA 3: Ficou casada com outro homem por um tempo, antes de voltar ao primeiro marido.",
-      "DICA 4: Criticou o marido por dançar de forma exagerada diante do povo.",
-      "DICA 5: Era esposa de Davi e filha de Saul. — 2 Samuel 6:16.",
+      "DICA 1: Seu nascimento foi anunciado por um anjo.",
+      "DICA 2: Levava uma vida simples e dedicada ao seu ministério.",
+      "DICA 3: Preparou o caminho para alguém maior do que ele.",
+      "DICA 4: Batizou Jesus.",
+      "DICA 5: Preparou o caminho para Jesus e destacou a importância do Messias. — Mateus 3:2.",
     ],
   },
   {
-    id: "jeu",
-    answer: "Jeú",
+    id: "andre",
+    answer: "André",
     hints: [
-      "DICA 1: Foi ungido em segredo, dentro de uma casa, por ordem de um profeta.",
-      "DICA 2: Era conhecido por dirigir carros de guerra de forma muito agressiva.",
-      "DICA 3: Matou dois reis no mesmo dia, cumprindo um julgamento anunciado antes.",
-      "DICA 4: Mandou jogar uma rainha de uma janela e ela foi pisoteada por cavalos.",
-      "DICA 5: Eliminou a casa de Acabe e acabou com a adoração de Baal em Israel. — 2 Reis 9:33.",
+      "DICA 1: Procurava sinceramente orientação espiritual.",
+      "DICA 2: Inicialmente seguiu outro instrutor antes de conhecer Jesus.",
+      "DICA 3: Rapidamente compartilhou boas notícias com um familiar próximo.",
+      "DICA 4: Era irmão de Pedro.",
+      "DICA 5: Levou outras pessoas até Jesus logo depois de conhecê-lo. — João 1:41.",
     ],
   },
   {
-    id: "joas_rei",
-    answer: "Joás",
+    id: "felipe_apostolo",
+    answer: "Filipe",
     hints: [
-      "DICA 1: Foi escondido dentro do templo enquanto uma parente tentava eliminar toda a família real.",
-      "DICA 2: Passou seis anos vivendo em segredo antes de ser coroado.",
-      "DICA 3: Um sacerdote corajoso organizou sua apresentação surpresa ao povo.",
-      "DICA 4: Reparou o templo enquanto seguia os conselhos desse mesmo sacerdote fiel.",
-      "DICA 5: Foi coroado ainda criança depois de escapar de Atalia. — 2 Reis 11:21.",
+      "DICA 1: Foi convidado diretamente para seguir Jesus.",
+      "DICA 2: Gostava de ajudar outros a encontrar a verdade.",
+      "DICA 3: Levou um amigo até Jesus.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Convidou outros a conhecerem Jesus por si mesmos. — João 1:46.",
     ],
   },
   {
-    id: "zedequias",
-    answer: "Zedequias",
+    id: "bartolomeu",
+    answer: "Bartolomeu",
     hints: [
-      "DICA 1: Foi colocado no trono por um rei estrangeiro que dominava sua nação.",
-      "DICA 2: Prometeu lealdade a esse rei, mas depois se rebelou contra ele.",
-      "DICA 3: Tentou fugir da cidade sitiada durante a noite, sem sucesso.",
-      "DICA 4: Viu os próprios filhos serem mortos antes de ficar cego.",
-      "DICA 5: Foi o último rei de Judá antes da destruição de Jerusalém. — 2 Reis 25:7.",
+      "DICA 1: Era conhecido também por outro nome nos Evangelhos.",
+      "DICA 2: Foi apresentado a Jesus por um amigo.",
+      "DICA 3: Recebeu elogios por sua sinceridade.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Recebeu de Jesus um elogio por sua sinceridade. — João 1:47.",
     ],
   },
   {
-    id: "nabote",
-    answer: "Nabote",
+    id: "tome",
+    answer: "Tomé",
     hints: [
-      "DICA 1: Possuía um pedaço de terra que pertencia à sua família havia gerações.",
-      "DICA 2: Recusou-se a vender essa terra, mesmo recebendo uma oferta boa do rei.",
-      "DICA 3: Foi acusado por falsas testemunhas de um crime que não cometeu.",
-      "DICA 4: Foi apedrejado até a morte por causa de um esquema armado pela rainha.",
-      "DICA 5: Sua vinha foi tomada por Acabe depois de sua morte injusta. — 1 Reis 21:19.",
+      "DICA 1: Queria evidências antes de aceitar certas conclusões.",
+      "DICA 2: Demonstrou coragem em momentos difíceis.",
+      "DICA 3: Tornou-se conhecido por um episódio relacionado à dúvida.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Passou de dúvida para forte convicção depois de ver evidências. — João 20:28.",
     ],
   },
   {
-    id: "jocabede",
-    answer: "Jocabede",
+    id: "tiago_filho_alfeu",
+    answer: "Tiago, filho de Alfeu",
     hints: [
-      "DICA 1: Escondeu o próprio filho recém-nascido por três meses, com muito medo.",
-      "DICA 2: Colocou o bebê num cesto e o deixou boiando entre os juncos de um rio.",
-      "DICA 3: Foi chamada, sem que soubessem quem ela era, para amamentar o próprio filho.",
-      "DICA 4: Recebeu até um pagamento da própria filha adotiva de Faraó por esse cuidado.",
-      "DICA 5: Foi mãe de Moisés, Arão e Miriã. — Êxodo 2:9, 10.",
+      "DICA 1: É mencionado menos vezes do que alguns outros discípulos.",
+      "DICA 2: Pertencia ao grupo mais próximo de Jesus.",
+      "DICA 3: Compartilhava o nome com outro apóstolo bem conhecido.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: É mencionado entre os apóstolos escolhidos por Jesus. — Lucas 6:15.",
     ],
   },
   {
-    id: "jetro",
-    answer: "Jetro",
+    id: "judas_tadeu",
+    answer: "Judas Tadeu",
     hints: [
-      "DICA 1: Era sacerdote numa terra fora do Egito.",
-      "DICA 2: Recebeu em sua casa um fugitivo que havia acabado de matar um homem.",
-      "DICA 3: Deu a esse homem uma das próprias filhas em casamento.",
-      "DICA 4: Deu um conselho sábio sobre dividir responsabilidades entre juízes menores.",
-      "DICA 5: Era sogro de Moisés. — Êxodo 18:24.",
+      "DICA 1: Tinha o mesmo primeiro nome de outra pessoa muito conhecida nos Evangelhos.",
+      "DICA 2: Fez uma pergunta registrada durante uma conversa importante.",
+      "DICA 3: Recebeu um nome adicional para diferenciá-lo.",
+      "DICA 4: Era um dos doze apóstolos.",
+      "DICA 5: Fez uma pergunta importante durante a última noite de Jesus com os apóstolos. — João 14:22.",
     ],
   },
   {
-    id: "aca",
-    answer: "Acã",
+    id: "judas_iscariotes",
+    answer: "Judas Iscariotes",
     hints: [
-      "DICA 1: Pertencia ao povo que havia acabado de conquistar uma cidade murada.",
-      "DICA 2: Guardou, escondido debaixo da própria tenda, o que deveria ser destruído.",
-      "DICA 3: Por causa disso, Israel foi derrotado numa batalha que deveria ser fácil.",
-      "DICA 4: Foi descoberto por meio de sortes, tribo por tribo, até chegar à família dele.",
-      "DICA 5: Sua desobediência levou à derrota inicial de Israel em Ai. — Josué 7:20, 21.",
+      "DICA 1: Recebeu uma responsabilidade relacionada a recursos materiais.",
+      "DICA 2: Conviveu de perto com Jesus durante anos.",
+      "DICA 3: Tomou uma decisão que trouxe graves consequências.",
+      "DICA 4: Traiu Jesus.",
+      "DICA 5: Tomou uma decisão que levou à traição de Jesus. — Mateus 26:46.",
     ],
   },
   {
-    id: "eude",
-    answer: "Eúde",
+    id: "caifas",
+    answer: "Caifás",
     hints: [
-      "DICA 1: Tinha uma característica física pouco comum, usada a seu favor.",
-      "DICA 2: Foi enviado para entregar um tributo a um rei estrangeiro muito gordo.",
-      "DICA 3: Escondeu uma espada na perna direita, onde ninguém desconfiaria.",
-      "DICA 4: Disse ter uma mensagem secreta de Deus para conseguir ficar a sós com o rei.",
-      "DICA 5: Libertou Israel matando o rei opressor Eglom, de Moabe. — Juízes 3:21.",
+      "DICA 1: Ocupava uma posição de grande influência religiosa.",
+      "DICA 2: Participou de decisões relacionadas a Jesus.",
+      "DICA 3: Fez uma declaração usada para justificar uma ação injusta.",
+      "DICA 4: Era sumo sacerdote.",
+      "DICA 5: Participou de decisões injustas contra Jesus. — João 11:50.",
     ],
   },
   {
-    id: "aitofel",
-    answer: "Aitofel",
+    id: "gamaliel",
+    answer: "Gamaliel",
     hints: [
-      "DICA 1: Era conhecido por dar conselhos tão bons que pareciam vir do próprio Deus.",
-      "DICA 2: Trocou de lado numa disputa entre um rei e o próprio filho dele.",
-      "DICA 3: Deu um conselho militar que, dessa vez, não foi seguido.",
-      "DICA 4: Ao ver seu conselho rejeitado, foi para casa e tirou a própria vida.",
-      "DICA 5: Era conselheiro de Davi e depois se juntou à rebelião de Absalão. — 2 Samuel 17:23.",
+      "DICA 1: Era respeitado por muitos em sua época.",
+      "DICA 2: Demonstrou prudência diante de uma situação tensa.",
+      "DICA 3: Seu conselho evitou uma ação precipitada.",
+      "DICA 4: Foi instrutor de Paulo.",
+      "DICA 5: Deu um conselho prudente em uma situação tensa. — Atos 5:38.",
     ],
   },
   {
-    id: "sunamita",
-    answer: "A sunamita",
+    id: "ananias_damasco",
+    answer: "Ananias",
     hints: [
-      "DICA 1: Preparou um quarto especial na própria casa para hospedar um viajante frequente.",
-      "DICA 2: Recebeu a promessa de um filho, mesmo tendo um marido já idoso.",
-      "DICA 3: Esse filho morreu ainda pequeno, de uma dor de cabeça repentina no campo.",
-      "DICA 4: Correu para buscar ajuda sem contar a ninguém o que realmente havia acontecido.",
-      "DICA 5: Teve o filho ressuscitado por Eliseu. — 2 Reis 4:36, 37.",
+      "DICA 1: Recebeu uma designação que inicialmente causou preocupação.",
+      "DICA 2: Precisou ajudar alguém que tinha fama de perseguidor.",
+      "DICA 3: Demonstrou fé ao obedecer rapidamente.",
+      "DICA 4: Ajudou Saulo após sua conversão.",
+      "DICA 5: Obedeceu apesar do medo e ajudou Saulo após sua conversão. — Atos 9:17.",
     ],
   },
   {
-    id: "geazi",
-    answer: "Geazi",
+    id: "apolo",
+    answer: "Apolo",
     hints: [
-      "DICA 1: Trabalhava de perto para um profeta muito respeitado.",
-      "DICA 2: Correu atrás de um estrangeiro recém-curado para pedir algo em segredo.",
-      "DICA 3: Mentiu sobre a origem do que havia recebido daquele estrangeiro.",
-      "DICA 4: A mesma doença de pele que atingia esse estrangeiro passou a atingi-lo.",
-      "DICA 5: Era servo de Eliseu e foi castigado por sua ganância com Naamã. — 2 Reis 5:27.",
+      "DICA 1: Era muito instruído e conhecia bem as Escrituras.",
+      "DICA 2: Falava com entusiasmo sobre assuntos espirituais.",
+      "DICA 3: Recebeu ajuda para compreender melhor certos ensinamentos.",
+      "DICA 4: Tornou-se um cristão influente no primeiro século.",
+      "DICA 5: Era instruído nas Escrituras e aceitou ajuda para aprender com mais exatidão. — Atos 18:24.",
     ],
   },
   {
-    id: "viuva_sarepta",
-    answer: "A viúva de Sarepta",
+    id: "jaazanias",
+    answer: "Jaazanias",
     hints: [
-      "DICA 1: Vivia fora de Israel, numa região que sofria a mesma seca.",
-      "DICA 2: Estava preparando a última refeição para si e para o próprio filho quando foi abordada.",
-      "DICA 3: Sua farinha e seu óleo não acabaram enquanto durou aquela seca.",
-      "DICA 4: Seu filho morreu tempos depois e foi trazido de volta à vida.",
-      "DICA 5: Hospedou e sustentou Elias durante a seca em Israel. — 1 Reis 17:15, 16.",
+      "DICA 1: Foi visto em uma visão envolvendo práticas de adoração erradas.",
+      "DICA 2: Estava entre homens que participavam de atos condenados por Jeová.",
+      "DICA 3: Sua atuação foi registrada durante uma inspeção simbólica do templo.",
+      "DICA 4: É mencionado no livro de Ezequiel.",
+      "DICA 5: Foi visto em uma visão ligada a práticas de adoração erradas. — Ezequiel 8:11.",
     ],
   },
   {
-    id: "dina",
-    answer: "Diná",
+    id: "pelatias",
+    answer: "Pelatias",
     hints: [
-      "DICA 1: Era a única filha mulher mencionada entre os doze irmãos de sua família.",
-      "DICA 2: Saiu para visitar as moças de uma região vizinha.",
-      "DICA 3: Foi desonrada por um jovem local, filho do governante da cidade.",
-      "DICA 4: Dois de seus irmãos se vingaram atacando a cidade inteira por causa disso.",
-      "DICA 5: Era filha de Jacó e Lia. — Gênesis 34:25, 26.",
-    ],
-  },
-  {
-    id: "herodes_grande",
-    answer: "Herodes, o Grande",
-    hints: [
-      "DICA 1: Governava a Judeia sob autorização romana quando um rei ainda maior nasceu.",
-      "DICA 2: Recebeu a visita de astrólogos vindos do oriente, procurando um recém-nascido.",
-      "DICA 3: Fingiu querer adorar essa criança, mas na verdade planejava eliminá-la.",
-      "DICA 4: Mandou matar todos os meninos pequenos de uma cidade, por não encontrar quem procurava.",
-      "DICA 5: Ordenou a matança dos meninos de Belém pouco depois do nascimento de Jesus. — Mateus 2:16.",
-    ],
-  },
-  {
-    id: "herodes_agripa_1",
-    answer: "Herodes Agripa I",
-    hints: [
-      "DICA 1: Era neto do rei que tinha mandado matar crianças em Belém.",
-      "DICA 2: Mandou executar à espada um apóstolo bem próximo de Jesus.",
-      "DICA 3: Prendeu outro apóstolo depois disso, agradando líderes religiosos.",
-      "DICA 4: Foi ferido por um anjo diante de uma multidão que o chamava de deus.",
-      "DICA 5: Foi comido por vermes e morreu por não dar a glória a Jeová. — Atos 12:23.",
-    ],
-  },
-  {
-    id: "simao_mago",
-    answer: "Simão, o Mago",
-    hints: [
-      "DICA 1: Praticava artes que impressionavam bastante o povo de sua cidade.",
-      "DICA 2: Chegou a se dizer alguém importante, e as pessoas o chamavam de grande poder.",
-      "DICA 3: Acreditou na mensagem cristã e foi batizado, junto com muitos outros.",
-      "DICA 4: Ofereceu dinheiro para comprar a capacidade de transmitir o espírito santo.",
-      "DICA 5: Foi repreendido por um apóstolo por tentar comprar um dom espiritual. — Atos 8:18-20.",
-    ],
-  },
-  {
-    id: "felix",
-    answer: "Félix",
-    hints: [
-      "DICA 1: Governava uma província romana onde um apóstolo foi levado preso.",
-      "DICA 2: Ouviu esse apóstolo falar sobre justiça, autocontrole e o juízo vindouro.",
-      "DICA 3: Ficou com medo ao ouvir isso e mandou o preso embora por um tempo.",
-      "DICA 4: Manteve o apóstolo preso por dois anos, esperando um suborno que nunca veio.",
-      "DICA 5: Era governador romano quando Paulo foi levado a julgamento. — Atos 24:25-27.",
-    ],
-  },
-  {
-    id: "festo",
-    answer: "Festo",
-    hints: [
-      "DICA 1: Assumiu o cargo de um governador romano anterior.",
-      "DICA 2: Recebeu um pedido dos líderes judeus para julgar de novo um preso famoso.",
-      "DICA 3: Ouviu esse preso apelar diretamente ao imperador romano.",
-      "DICA 4: Chamou o próprio discurso do preso de loucura, por causa de tanto estudo.",
-      "DICA 5: Era governador romano quando Paulo apelou a César. — Atos 25:12; 26:24.",
-    ],
-  },
-  {
-    id: "agripa_2",
-    answer: "Agripa II",
-    hints: [
-      "DICA 1: Era o último de uma linhagem de reis que governou parte da região.",
-      "DICA 2: Foi convidado por um governador romano para ouvir a defesa de um preso.",
-      "DICA 3: Disse que quase tinha sido convencido a se tornar cristão.",
-      "DICA 4: Concordou que o preso poderia ter sido solto, se não tivesse apelado a César.",
-      "DICA 5: Ouviu a defesa de Paulo ao lado do governador Festo. — Atos 26:28, 32.",
-    ],
-  },
-  {
-    id: "filipe_evangelista",
-    answer: "Filipe, o evangelista",
-    hints: [
-      "DICA 1: Foi escolhido para ajudar na distribuição de alimento entre viúvas em Jerusalém.",
-      "DICA 2: Pregou com sucesso numa cidade da Samaria, cheia de milagres.",
-      "DICA 3: Foi guiado a ir a uma estrada deserta para encontrar um único viajante.",
-      "DICA 4: Explicou as Escrituras a um estrangeiro importante lendo um carro puxado por animais.",
-      "DICA 5: Batizou um oficial etíope que voltava de Jerusalém. — Atos 8:35, 38.",
-    ],
-  },
-  {
-    id: "eunuco_etiope",
-    answer: "O eunuco etíope",
-    hints: [
-      "DICA 1: Trabalhava cuidando de todo o tesouro de uma rainha estrangeira.",
-      "DICA 2: Tinha ido a Jerusalém adorar e voltava lendo um rolo em seu carro.",
-      "DICA 3: Não entendia bem o que lia até alguém se aproximar e explicar.",
-      "DICA 4: Pediu para parar o carro assim que viu água ao lado da estrada.",
-      "DICA 5: Foi batizado por Filipe, o evangelista, depois de entender a profecia de Isaías. — Atos 8:36, 38.",
+      "DICA 1: Foi identificado entre líderes que davam conselhos errados ao povo.",
+      "DICA 2: Aparece em uma visão recebida por um profeta.",
+      "DICA 3: Sua história está ligada a uma mensagem de julgamento.",
+      "DICA 4: É mencionado no livro de Ezequiel.",
+      "DICA 5: Aparece em uma visão relacionada a uma mensagem de julgamento. — Ezequiel 11:13.",
     ],
   },
   {
     id: "eutico",
     answer: "Êutico",
     hints: [
-      "DICA 1: Participava de uma reunião cristã que se estendeu até bem tarde da noite.",
-      "DICA 2: Estava sentado numa janela alta enquanto o discurso continuava.",
-      "DICA 3: O sono foi mais forte do que ele conseguiu resistir.",
-      "DICA 4: Caiu do terceiro andar durante a reunião, diante de todos.",
-      "DICA 5: Foi reanimado por Paulo depois de cair de uma janela. — Atos 20:9, 10.",
+      "DICA 1: Participou de uma reunião cristã que se estendeu até tarde.",
+      "DICA 2: Ficou sentado em um local elevado durante um discurso.",
+      "DICA 3: Um incidente inesperado interrompeu a reunião.",
+      "DICA 4: Caiu de uma janela.",
+      "DICA 5: Adormeceu durante uma reunião que se estendeu até tarde. — Atos 20:9.",
     ],
   },
   {
-    id: "cleopas",
-    answer: "Cleopas",
+    id: "trofimo",
+    answer: "Trófimo",
     hints: [
-      "DICA 1: Caminhava triste por uma estrada, conversando sobre acontecimentos recentes e chocantes.",
-      "DICA 2: Um estranho se juntou a ele e ao companheiro, sem que soubessem quem era.",
-      "DICA 3: Contou a esse estranho, sem imaginar quem estava ouvindo, sobre a morte de alguém.",
-      "DICA 4: Convidou o estranho para ficar e comer, e só então reconheceu quem era.",
-      "DICA 5: Reconheceu Jesus ressuscitado ao partir o pão, na estrada de Emaús. — Lucas 24:30, 31.",
+      "DICA 1: Era companheiro de viagem de um apóstolo.",
+      "DICA 2: Sua presença gerou uma acusação incorreta em Jerusalém.",
+      "DICA 3: É citado poucas vezes nas Escrituras.",
+      "DICA 4: Tinha origem em Éfeso.",
+      "DICA 5: Sua presença foi usada como base para uma acusação falsa. — Atos 21:29.",
     ],
   },
   {
-    id: "ananias_safira",
-    answer: "Ananias e Safira",
+    id: "onesiforo",
+    answer: "Onesíforo",
     hints: [
-      "DICA 1: Eram um casal cristão que vendeu uma propriedade para ajudar os irmãos.",
-      "DICA 2: Combinaram entre si guardar parte do dinheiro em segredo.",
-      "DICA 3: Entregaram apenas uma parte, mas disseram que era o valor total da venda.",
-      "DICA 4: Cada um, separadamente, caiu morto ao ser confrontado sobre a mentira.",
-      "DICA 5: Morreram por mentir ao espírito santo sobre uma doação. — Atos 5:5, 10.",
+      "DICA 1: Demonstrou lealdade em tempos difíceis.",
+      "DICA 2: Procurou diligentemente um servo de Jeová que estava preso.",
+      "DICA 3: Recebeu elogios por sua coragem e apoio.",
+      "DICA 4: Ajudou Paulo quando muitos se afastavam.",
+      "DICA 5: Procurou Paulo com diligência e o reanimou em tempos difíceis. — 2 Timóteo 1:16.",
     ],
   },
   {
-    id: "viuva_naim",
-    answer: "A viúva de Naim",
+    id: "arquipo",
+    answer: "Arquipo",
     hints: [
-      "DICA 1: Já havia perdido o marido antes de enfrentar uma perda ainda maior.",
-      "DICA 2: Caminhava atrás de um caixão, seguida por uma multidão de sua cidade.",
-      "DICA 3: Um estranho, ao vê-la chorar, sentiu profunda compaixão por ela.",
-      "DICA 4: Esse estranho tocou o caixão, e quem estava ali dentro se sentou e começou a falar.",
-      "DICA 5: Teve o único filho ressuscitado por Jesus, à porta da cidade. — Lucas 7:14, 15.",
+      "DICA 1: Recebeu uma exortação registrada em uma carta inspirada.",
+      "DICA 2: Tinha uma responsabilidade relacionada ao ministério cristão.",
+      "DICA 3: Seu nome aparece poucas vezes na Bíblia.",
+      "DICA 4: É mencionado em Colossenses.",
+      "DICA 5: Recebeu uma exortação para cumprir bem seu ministério. — Colossenses 4:17.",
     ],
   },
   {
-    id: "josafa",
-    answer: "Josafá",
+    id: "epenetos",
+    answer: "Epêneto",
     hints: [
-      "DICA 1: Fortaleceu seu reino e mandou instrutores ensinarem a Lei pelo território.",
-      "DICA 2: Fez uma aliança por casamento com um reino vizinho conhecido pela idolatria.",
-      "DICA 3: Foi a uma batalha ao lado desse aliado, apesar de um profeta avisar contra isso.",
-      "DICA 4: Colocou cantores à frente do exército numa batalha decisiva, confiando só em Jeová.",
-      "DICA 5: Era rei de Judá e venceu sem lutar, confiando em Jeová. — 2 Crônicas 20:21, 22.",
+      "DICA 1: Foi lembrado com carinho por um apóstolo.",
+      "DICA 2: Está em uma lista de saudações cristãs.",
+      "DICA 3: Tinha destaque por ter aceitado a verdade cedo.",
+      "DICA 4: Foi um dos primeiros cristãos de sua região.",
+      "DICA 5: Foi lembrado como um dos primeiros cristãos de sua região. — Romanos 16:5.",
     ],
   },
   {
-    id: "otoniel",
-    answer: "Otoniel",
+    id: "urbano",
+    answer: "Urbano",
     hints: [
-      "DICA 1: Conquistou uma cidade e, por isso, ganhou o direito de se casar com uma prima.",
-      "DICA 2: Israel viveu sob domínio estrangeiro por oito anos antes de ele agir.",
-      "DICA 3: O espírito de Jeová veio sobre ele antes de uma grande batalha.",
-      "DICA 4: Trouxe paz para a terra por 40 anos depois de vencer o opressor.",
-      "DICA 5: Foi o primeiro juiz levantado por Jeová para livrar Israel. — Juízes 3:9-11.",
+      "DICA 1: É citado apenas em uma lista de saudações.",
+      "DICA 2: Trabalhou junto com cristãos do primeiro século.",
+      "DICA 3: Foi elogiado por sua colaboração.",
+      "DICA 4: Seu nome aparece em Romanos.",
+      "DICA 5: Foi lembrado como colaborador cristão. — Romanos 16:9.",
+    ],
+  },
+  {
+    id: "stakis",
+    answer: "Estáquis",
+    hints: [
+      "DICA 1: É mencionado apenas uma vez nas Escrituras.",
+      "DICA 2: Recebeu uma saudação afetuosa de um apóstolo.",
+      "DICA 3: Seu nome aparece em uma lista de cristãos fiéis.",
+      "DICA 4: Está em Romanos capítulo 16.",
+      "DICA 5: Recebeu uma saudação afetuosa como irmão amado. — Romanos 16:9.",
+    ],
+  },
+  {
+    id: "trifena",
+    answer: "Trifena",
+    hints: [
+      "DICA 1: É mencionada junto com outra serva fiel.",
+      "DICA 2: Recebeu elogios por seu trabalho cristão.",
+      "DICA 3: Seu nome aparece apenas uma vez.",
+      "DICA 4: Faz parte das saudações de Romanos 16.",
+      "DICA 5: Foi lembrada por trabalhar arduamente no Senhor. — Romanos 16:12.",
+    ],
+  },
+  {
+    id: "trifosa",
+    answer: "Trifosa",
+    hints: [
+      "DICA 1: É citada ao lado de outra cristã fiel.",
+      "DICA 2: Foi elogiada por seu esforço no serviço a Deus.",
+      "DICA 3: Seu nome aparece apenas uma vez.",
+      "DICA 4: Faz parte das saudações de Romanos 16.",
+      "DICA 5: Foi lembrada por trabalhar arduamente no Senhor. — Romanos 16:12.",
+    ],
+  },
+  {
+    id: "persis",
+    answer: "Pérside",
+    hints: [
+      "DICA 1: Foi elogiada por seu trabalho dedicado.",
+      "DICA 2: Seu nome aparece em uma lista de saudações.",
+      "DICA 3: É mencionada apenas uma vez nas Escrituras.",
+      "DICA 4: Era cristã do primeiro século.",
+      "DICA 5: Foi elogiada por seu trabalho dedicado no Senhor. — Romanos 16:12.",
+    ],
+  },
+  {
+    id: "quarto",
+    answer: "Quarto",
+    hints: [
+      "DICA 1: Aparece no encerramento de uma carta inspirada.",
+      "DICA 2: É mencionado apenas uma vez na Bíblia.",
+      "DICA 3: Era conhecido como irmão na fé.",
+      "DICA 4: Seu nome está em Romanos 16.",
+      "DICA 5: Foi mencionado como irmão na fé no encerramento de uma carta. — Romanos 16:23.",
+    ],
+  },
+  {
+    id: "tertio",
+    answer: "Tércio",
+    hints: [
+      "DICA 1: Participou da produção de uma carta inspirada.",
+      "DICA 2: É mencionado apenas uma vez nas Escrituras.",
+      "DICA 3: Também enviou saudações aos destinatários da carta.",
+      "DICA 4: Registrou por escrito palavras de um apóstolo.",
+      "DICA 5: Participou do registro escrito de uma carta inspirada. — Romanos 16:22.",
+    ],
+  },
+  {
+    id: "erasto",
+    answer: "Erasto",
+    hints: [
+      "DICA 1: Exercia uma função pública importante.",
+      "DICA 2: É mencionado poucas vezes nas Escrituras.",
+      "DICA 3: Tinha ligação com o ministério do apóstolo Paulo.",
+      "DICA 4: Servia na administração de uma cidade.",
+      "DICA 5: Era conhecido por uma função pública importante. — Romanos 16:23.",
+    ],
+  },
+  {
+    id: "nicodemos",
+    answer: "Nicodemos",
+    hints: [
+      "DICA 1: Era membro de um importante grupo religioso judaico.",
+      "DICA 2: Procurou Jesus em uma ocasião pouco comum para fazer perguntas.",
+      "DICA 3: Inicialmente demonstrou cautela ao expressar sua fé.",
+      "DICA 4: Participou do sepultamento de Jesus.",
+      "DICA 5: Procurou Jesus para aprender e depois demonstrou respeito por ele. — João 3:3.",
+    ],
+  },
+  {
+    id: "jose_arimateia",
+    answer: "José de Arimateia",
+    hints: [
+      "DICA 1: Era respeitado entre os judeus de sua época.",
+      "DICA 2: Aguardava o Reino de Deus.",
+      "DICA 3: Demonstrou coragem após a morte de Jesus.",
+      "DICA 4: Cedeu seu túmulo para o corpo de Jesus.",
+      "DICA 5: Demonstrou coragem ao cuidar do corpo de Jesus. — Marcos 15:43.",
+    ],
+  },
+  {
+    id: "maria_madalena",
+    answer: "Maria Madalena",
+    hints: [
+      "DICA 1: Foi uma das mulheres que apoiavam o ministério de Jesus.",
+      "DICA 2: Permaneceu fiel em momentos difíceis.",
+      "DICA 3: Esteve presente perto do local da execução de Jesus.",
+      "DICA 4: Foi uma das primeiras pessoas a vê-lo após sua ressurreição.",
+      "DICA 5: Foi anunciar aos discípulos que tinha visto o Senhor ressuscitado. — João 20:18.",
+    ],
+  },
+  {
+    id: "simeao",
+    answer: "Simeão",
+    hints: [
+      "DICA 1: Era conhecido por sua justiça e devoção.",
+      "DICA 2: Recebeu uma promessa relacionada ao Messias.",
+      "DICA 3: Reconheceu uma criança especial ao vê-la no templo.",
+      "DICA 4: Louvou a Jeová ao encontrar o menino Jesus.",
+      "DICA 5: Reconheceu o meio de salvação de Jeová ao ver o menino Jesus. — Lucas 2:30.",
+    ],
+  },
+  {
+    id: "ana_profetisa",
+    answer: "Ana",
+    hints: [
+      "DICA 1: Servia a Deus regularmente no templo.",
+      "DICA 2: Era viúva e já tinha idade avançada.",
+      "DICA 3: Falava sobre a libertação que Deus providenciaria.",
+      "DICA 4: Reconheceu o significado do nascimento de Jesus.",
+      "DICA 5: Louvou a Jeová ao reconhecer o significado do nascimento de Jesus. — Lucas 2:38.",
+    ],
+  },
+  {
+    id: "sergio_paulo",
+    answer: "Sérgio Paulo",
+    hints: [
+      "DICA 1: Exercia autoridade em uma ilha do Mediterrâneo.",
+      "DICA 2: Desejava ouvir a palavra de Jeová.",
+      "DICA 3: Presenciou um acontecimento impressionante envolvendo um opositor.",
+      "DICA 4: Tornou-se crente após ouvir Barnabé e Paulo.",
+      "DICA 5: Ficou impressionado com o ensino de Jeová e se tornou crente. — Atos 13:12.",
+    ],
+  },
+  {
+    id: "crispo",
+    answer: "Crispo",
+    hints: [
+      "DICA 1: Ocupava uma posição de destaque em uma sinagoga.",
+      "DICA 2: Ouviu a mensagem cristã e aceitou a verdade.",
+      "DICA 3: Sua decisão influenciou outras pessoas.",
+      "DICA 4: Tornou-se discípulo em Corinto.",
+      "DICA 5: Aceitou a mensagem cristã e influenciou outros em sua casa. — Atos 18:8.",
+    ],
+  },
+  {
+    id: "sostenes",
+    answer: "Sóstenes",
+    hints: [
+      "DICA 1: Seu nome aparece ligado à congregação de Corinto.",
+      "DICA 2: Viveu acontecimentos marcantes relacionados à oposição religiosa.",
+      "DICA 3: Mais tarde é mencionado ao lado de Paulo.",
+      "DICA 4: Foi chamado de irmão na fé.",
+      "DICA 5: Foi mencionado como irmão na fé ligado à congregação de Corinto. — 1 Coríntios 1:1.",
+    ],
+  },
+  {
+    id: "tiquico",
+    answer: "Tíquico",
+    hints: [
+      "DICA 1: Era conhecido por sua fidelidade no serviço cristão.",
+      "DICA 2: Recebeu responsabilidades importantes de um apóstolo.",
+      "DICA 3: Levou informações e encorajamento às congregações.",
+      "DICA 4: Foi colaborador de Paulo.",
+      "DICA 5: Foi um colaborador fiel usado para levar encorajamento às congregações. — Colossenses 4:7.",
+    ],
+  },
+  {
+    id: "epafras",
+    answer: "Epafras",
+    hints: [
+      "DICA 1: Era muito preocupado com o bem espiritual dos irmãos.",
+      "DICA 2: Serviu em uma congregação importante da Ásia Menor.",
+      "DICA 3: Foi elogiado por suas orações fervorosas.",
+      "DICA 4: Trabalhou ao lado de Paulo.",
+      "DICA 5: Esforçava-se em oração pelo bem espiritual dos irmãos. — Colossenses 4:12.",
+    ],
+  },
+  {
+    id: "aristarco",
+    answer: "Aristarco",
+    hints: [
+      "DICA 1: Acompanhou um apóstolo em viagens difíceis.",
+      "DICA 2: Enfrentou perigos por causa de sua fé.",
+      "DICA 3: É mencionado como companheiro de prisão.",
+      "DICA 4: Foi colaborador de Paulo.",
+      "DICA 5: Permaneceu leal a Paulo em viagens e dificuldades. — Colossenses 4:10.",
+    ],
+  },
+  {
+    id: "demas",
+    answer: "Demas",
+    hints: [
+      "DICA 1: Inicialmente trabalhou junto com servos fiéis de Deus.",
+      "DICA 2: Seu nome aparece em cartas inspiradas.",
+      "DICA 3: Mais tarde tomou uma decisão triste.",
+      "DICA 4: Abandonou Paulo por apego a interesses deste mundo.",
+      "DICA 5: Abandonou Paulo por amar o presente sistema. — 2 Timóteo 4:10.",
+    ],
+  },
+  {
+    id: "galio",
+    answer: "Gálio",
+    hints: [
+      "DICA 1: Exercia autoridade governamental em uma província romana.",
+      "DICA 2: Precisou julgar uma acusação envolvendo um apóstolo.",
+      "DICA 3: Considerou que a questão não era um crime civil.",
+      "DICA 4: Recusou-se a condenar Paulo.",
+      "DICA 5: Recusou-se a condenar Paulo por acusações religiosas. — Atos 18:17.",
+    ],
+  },
+  {
+    id: "agabo",
+    answer: "Ágabo",
+    hints: [
+      "DICA 1: Recebeu mensagens inspiradas de Deus.",
+      "DICA 2: Fez previsões sobre acontecimentos futuros.",
+      "DICA 3: Alertou sobre uma grande fome.",
+      "DICA 4: Foi profeta cristão do primeiro século.",
+      "DICA 5: Predisse acontecimentos futuros por meio do espírito. — Atos 11:28.",
+    ],
+  },
+  {
+    id: "jasom",
+    answer: "Jasom",
+    hints: [
+      "DICA 1: Demonstrou hospitalidade aos servos de Jeová.",
+      "DICA 2: Sofreu dificuldades por ajudar missionários cristãos.",
+      "DICA 3: Foi envolvido em uma agitação provocada por opositores.",
+      "DICA 4: Ajudou Paulo em Tessalônica.",
+      "DICA 5: Ajudou irmãos cristãos mesmo enfrentando oposição. — Atos 17:6.",
+    ],
+  },
+  {
+    id: "nicodemos",
+    answer: "Nicodemos",
+    hints: [
+      "DICA 1: Era membro de um importante grupo religioso judaico.",
+      "DICA 2: Procurou Jesus em uma ocasião pouco comum para fazer perguntas.",
+      "DICA 3: Inicialmente demonstrou cautela ao expressar sua fé.",
+      "DICA 4: Participou do sepultamento de Jesus.",
+      "DICA 5: Procurou Jesus para aprender e depois demonstrou respeito por ele. — João 3:3.",
+    ],
+  },
+  {
+    id: "jose_arimateia",
+    answer: "José de Arimateia",
+    hints: [
+      "DICA 1: Era respeitado entre os judeus de sua época.",
+      "DICA 2: Aguardava o Reino de Deus.",
+      "DICA 3: Demonstrou coragem após a morte de Jesus.",
+      "DICA 4: Cedeu seu túmulo para o corpo de Jesus.",
+      "DICA 5: Demonstrou coragem ao cuidar do corpo de Jesus. — Marcos 15:43.",
+    ],
+  },
+  {
+    id: "maria_madalena",
+    answer: "Maria Madalena",
+    hints: [
+      "DICA 1: Foi uma das mulheres que apoiavam o ministério de Jesus.",
+      "DICA 2: Permaneceu fiel em momentos difíceis.",
+      "DICA 3: Esteve presente perto do local da execução de Jesus.",
+      "DICA 4: Foi uma das primeiras pessoas a vê-lo após sua ressurreição.",
+      "DICA 5: Foi anunciar aos discípulos que tinha visto o Senhor ressuscitado. — João 20:18.",
+    ],
+  },
+  {
+    id: "simeao",
+    answer: "Simeão",
+    hints: [
+      "DICA 1: Era conhecido por sua justiça e devoção.",
+      "DICA 2: Recebeu uma promessa relacionada ao Messias.",
+      "DICA 3: Reconheceu uma criança especial ao vê-la no templo.",
+      "DICA 4: Louvou a Jeová ao encontrar o menino Jesus.",
+      "DICA 5: Reconheceu o meio de salvação de Jeová ao ver o menino Jesus. — Lucas 2:30.",
+    ],
+  },
+  {
+    id: "ana_profetisa",
+    answer: "Ana",
+    hints: [
+      "DICA 1: Servia a Deus regularmente no templo.",
+      "DICA 2: Era viúva e já tinha idade avançada.",
+      "DICA 3: Falava sobre a libertação que Deus providenciaria.",
+      "DICA 4: Reconheceu o significado do nascimento de Jesus.",
+      "DICA 5: Louvou a Jeová ao reconhecer o significado do nascimento de Jesus. — Lucas 2:38.",
+    ],
+  },
+  {
+    id: "sergio_paulo",
+    answer: "Sérgio Paulo",
+    hints: [
+      "DICA 1: Exercia autoridade em uma ilha do Mediterrâneo.",
+      "DICA 2: Desejava ouvir a palavra de Jeová.",
+      "DICA 3: Presenciou um acontecimento impressionante envolvendo um opositor.",
+      "DICA 4: Tornou-se crente após ouvir Barnabé e Paulo.",
+      "DICA 5: Ficou impressionado com o ensino de Jeová e se tornou crente. — Atos 13:12.",
+    ],
+  },
+  {
+    id: "crispo",
+    answer: "Crispo",
+    hints: [
+      "DICA 1: Ocupava uma posição de destaque em uma sinagoga.",
+      "DICA 2: Ouviu a mensagem cristã e aceitou a verdade.",
+      "DICA 3: Sua decisão influenciou outras pessoas.",
+      "DICA 4: Tornou-se discípulo em Corinto.",
+      "DICA 5: Aceitou a mensagem cristã e influenciou outros em sua casa. — Atos 18:8.",
+    ],
+  },
+  {
+    id: "sostenes",
+    answer: "Sóstenes",
+    hints: [
+      "DICA 1: Seu nome aparece ligado à congregação de Corinto.",
+      "DICA 2: Viveu acontecimentos marcantes relacionados à oposição religiosa.",
+      "DICA 3: Mais tarde é mencionado ao lado de Paulo.",
+      "DICA 4: Foi chamado de irmão na fé.",
+      "DICA 5: Foi mencionado como irmão na fé ligado à congregação de Corinto. — 1 Coríntios 1:1.",
+    ],
+  },
+  {
+    id: "tiquico",
+    answer: "Tíquico",
+    hints: [
+      "DICA 1: Era conhecido por sua fidelidade no serviço cristão.",
+      "DICA 2: Recebeu responsabilidades importantes de um apóstolo.",
+      "DICA 3: Levou informações e encorajamento às congregações.",
+      "DICA 4: Foi colaborador de Paulo.",
+      "DICA 5: Foi um colaborador fiel usado para levar encorajamento às congregações. — Colossenses 4:7.",
+    ],
+  },
+  {
+    id: "epafras",
+    answer: "Epafras",
+    hints: [
+      "DICA 1: Era muito preocupado com o bem espiritual dos irmãos.",
+      "DICA 2: Serviu em uma congregação importante da Ásia Menor.",
+      "DICA 3: Foi elogiado por suas orações fervorosas.",
+      "DICA 4: Trabalhou ao lado de Paulo.",
+      "DICA 5: Esforçava-se em oração pelo bem espiritual dos irmãos. — Colossenses 4:12.",
+    ],
+  },
+  {
+    id: "aristarco",
+    answer: "Aristarco",
+    hints: [
+      "DICA 1: Acompanhou um apóstolo em viagens difíceis.",
+      "DICA 2: Enfrentou perigos por causa de sua fé.",
+      "DICA 3: É mencionado como companheiro de prisão.",
+      "DICA 4: Foi colaborador de Paulo.",
+      "DICA 5: Permaneceu leal a Paulo em viagens e dificuldades. — Colossenses 4:10.",
+    ],
+  },
+  {
+    id: "demas",
+    answer: "Demas",
+    hints: [
+      "DICA 1: Inicialmente trabalhou junto com servos fiéis de Deus.",
+      "DICA 2: Seu nome aparece em cartas inspiradas.",
+      "DICA 3: Mais tarde tomou uma decisão triste.",
+      "DICA 4: Abandonou Paulo por apego a interesses deste mundo.",
+      "DICA 5: Abandonou Paulo por amar o presente sistema. — 2 Timóteo 4:10.",
+    ],
+  },
+  {
+    id: "galio",
+    answer: "Gálio",
+    hints: [
+      "DICA 1: Exercia autoridade governamental em uma província romana.",
+      "DICA 2: Precisou julgar uma acusação envolvendo um apóstolo.",
+      "DICA 3: Considerou que a questão não era um crime civil.",
+      "DICA 4: Recusou-se a condenar Paulo.",
+      "DICA 5: Recusou-se a condenar Paulo por acusações religiosas. — Atos 18:17.",
+    ],
+  },
+  {
+    id: "agabo",
+    answer: "Ágabo",
+    hints: [
+      "DICA 1: Recebeu mensagens inspiradas de Deus.",
+      "DICA 2: Fez previsões sobre acontecimentos futuros.",
+      "DICA 3: Alertou sobre uma grande fome.",
+      "DICA 4: Foi profeta cristão do primeiro século.",
+      "DICA 5: Predisse acontecimentos futuros por meio do espírito. — Atos 11:28.",
+    ],
+  },
+  {
+    id: "jasom",
+    answer: "Jasom",
+    hints: [
+      "DICA 1: Demonstrou hospitalidade aos servos de Jeová.",
+      "DICA 2: Sofreu dificuldades por ajudar missionários cristãos.",
+      "DICA 3: Foi envolvido em uma agitação provocada por opositores.",
+      "DICA 4: Ajudou Paulo em Tessalônica.",
+      "DICA 5: Ajudou irmãos cristãos mesmo enfrentando oposição. — Atos 17:6.",
+    ],
+  },
+  {
+    id: "zaqueu",
+    answer: "Zaqueu",
+    hints: [
+      "DICA 1: Tinha uma profissão que não era bem vista por muitos judeus.",
+      "DICA 2: Desejava muito ver Jesus, mas enfrentava uma dificuldade física.",
+      "DICA 3: Encontrou uma solução criativa para observar a passagem de uma multidão.",
+      "DICA 4: Subiu numa árvore para ver Jesus.",
+      "DICA 5: Fez esforço para ver Jesus e mudou sua conduta. — Lucas 19:5.",
+    ],
+  },
+  {
+    id: "nicodemos",
+    answer: "Nicodemos",
+    hints: [
+      "DICA 1: Era membro de um importante grupo religioso judaico.",
+      "DICA 2: Procurou Jesus durante a noite para conversar.",
+      "DICA 3: Ouviu um dos ensinamentos mais conhecidos sobre nascer de novo.",
+      "DICA 4: Demonstrou respeito por Jesus apesar da pressão dos líderes.",
+      "DICA 5: Procurou Jesus para aprender e depois demonstrou respeito por ele. — João 3:3.",
+    ],
+  },
+  {
+    id: "jose_arimateia",
+    answer: "José de Arimateia",
+    hints: [
+      "DICA 1: Era um homem respeitado entre os judeus.",
+      "DICA 2: Tornou-se discípulo de Jesus, mas de forma discreta por algum tempo.",
+      "DICA 3: Tomou uma atitude corajosa após a morte de Jesus.",
+      "DICA 4: Cedeu seu próprio túmulo para o corpo de Jesus.",
+      "DICA 5: Demonstrou coragem ao cuidar do corpo de Jesus. — Mateus 27:59, 60.",
+    ],
+  },
+  {
+    id: "maria_madalena",
+    answer: "Maria Madalena",
+    hints: [
+      "DICA 1: Acompanhava Jesus e o apoiava fielmente.",
+      "DICA 2: Esteve presente em momentos muito importantes de seu ministério.",
+      "DICA 3: Foi uma das primeiras pessoas a vê-lo após sua ressurreição.",
+      "DICA 4: Era uma discípula dedicada de Jesus.",
+      "DICA 5: Foi anunciar aos discípulos que tinha visto o Senhor ressuscitado. — João 20:18.",
+    ],
+  },
+  {
+    id: "bartimeu",
+    answer: "Bartimeu",
+    hints: [
+      "DICA 1: Morava perto de uma cidade importante visitada por Jesus.",
+      "DICA 2: Não deixou que a opinião da multidão o impedisse de pedir ajuda.",
+      "DICA 3: Chamou Jesus repetidamente em voz alta.",
+      "DICA 4: Recuperou a visão por meio de um milagre.",
+      "DICA 5: Chamou por Jesus com fé e recuperou a visão. — Marcos 10:47.",
+    ],
+  },
+  {
+    id: "jairo",
+    answer: "Jairo",
+    hints: [
+      "DICA 1: Tinha uma posição de responsabilidade entre os judeus.",
+      "DICA 2: Procurou ajuda quando enfrentou uma situação desesperadora.",
+      "DICA 3: Demonstrou fé mesmo diante de notícias muito tristes.",
+      "DICA 4: Sua filha foi ressuscitada por Jesus.",
+      "DICA 5: Continuou exercendo fé mesmo diante de uma notícia dolorosa. — Marcos 5:36.",
+    ],
+  },
+  {
+    id: "pilatos",
+    answer: "Pilatos",
+    hints: [
+      "DICA 1: Ocupava uma importante posição de autoridade romana.",
+      "DICA 2: Examinou Jesus antes de sua execução.",
+      "DICA 3: Declarou não encontrar culpa suficiente para condená-lo.",
+      "DICA 4: Autorizou a execução de Jesus sob pressão da multidão.",
+      "DICA 5: Declarou não encontrar culpa em Jesus, mas cedeu à pressão. — João 18:38.",
+    ],
+  },
+  {
+    id: "barrabas",
+    answer: "Barrabás",
+    hints: [
+      "DICA 1: Estava preso quando ocorreu um julgamento muito conhecido.",
+      "DICA 2: O povo teve de escolher entre ele e outra pessoa.",
+      "DICA 3: Foi libertado em vez de Jesus.",
+      "DICA 4: Era um criminoso.",
+      "DICA 5: Foi libertado em vez de Jesus durante um julgamento conhecido. — João 18:40.",
+    ],
+  },
+  {
+    id: "gabriel",
+    answer: "Gabriel",
+    hints: [
+      "DICA 1: Foi enviado por Deus para transmitir mensagens importantes.",
+      "DICA 2: Apareceu a servos fiéis em momentos decisivos.",
+      "DICA 3: Anunciou acontecimentos relacionados ao nascimento de duas pessoas importantes.",
+      "DICA 4: É um anjo mencionado pelo nome na Bíblia.",
+      "DICA 5: Transmitiu mensagens importantes enviadas por Jeová. — Lucas 1:19.",
+    ],
+  },
+  {
+    id: "miguel",
+    answer: "Miguel",
+    hints: [
+      "DICA 1: Seu nome significa 'Quem é semelhante a Deus?'.",
+      "DICA 2: É o líder dos anjos fiéis de Jeová.",
+      "DICA 3: Travou guerra contra Satanás e seus anjos no céu.",
+      "DICA 4: É chamado de arcanjo nas Escrituras.",
+      "DICA 5: É apresentado nas Escrituras como arcanjo e líder dos anjos fiéis. — Judas 9; Revelação 12:7.",
+    ],
+  },
+  {
+    id: "satanas",
+    answer: "Satanás",
+    hints: [
+      "DICA 1: Já ocupou uma posição limpa entre as criaturas espirituais.",
+      "DICA 2: Escolheu agir contra a soberania de Jeová.",
+      "DICA 3: Influenciou os primeiros humanos a desobedecer.",
+      "DICA 4: Tentou desviar Jesus de sua adoração a Jeová.",
+      "DICA 5: É chamado de governante deste sistema de coisas. — João 12.",
+    ],
+  },
+  {
+    id: "abadom",
+    answer: "Abadom",
+    hints: [
+      "DICA 1: Seu nome aparece em uma visão profética.",
+      "DICA 2: Também é conhecido por outro nome em um idioma diferente.",
+      "DICA 3: Está ligado a um exército simbólico.",
+      "DICA 4: Seu nome tem relação com destruição.",
+      "DICA 5: É mencionado em Revelação.",
+    ],
+  },
+  {
+    id: "cora",
+    answer: "Corá",
+    hints: [
+      "DICA 1: Recebeu privilégios especiais entre os israelitas.",
+      "DICA 2: Permitiu que a ambição influenciasse suas decisões.",
+      "DICA 3: Convenceu outros a apoiar sua causa.",
+      "DICA 4: Contestou a autoridade estabelecida por Jeová.",
+      "DICA 5: Liderou uma rebelião durante a peregrinação no deserto. — Números 16.",
+    ],
+  },
+  {
+    id: "data",
+    answer: "Datã",
+    hints: [
+      "DICA 1: Viveu durante a época de Moisés.",
+      "DICA 2: Pertencia à tribo de Rúben.",
+      "DICA 3: Demonstrou desrespeito à liderança estabelecida por Jeová.",
+      "DICA 4: Uniu-se a uma rebelião conhecida.",
+      "DICA 5: Seu nome está ligado aos acontecimentos de Números 16.",
+    ],
+  },
+  {
+    id: "abirao",
+    answer: "Abirão",
+    hints: [
+      "DICA 1: Era contemporâneo de Moisés.",
+      "DICA 2: Pertencia à mesma tribo que Datã.",
+      "DICA 3: Escolheu apoiar homens rebeldes.",
+      "DICA 4: Contestou a liderança estabelecida por Jeová.",
+      "DICA 5: Participou dos acontecimentos registrados em Números 16.",
+    ],
+  },
+  {
+    id: "ismael",
+    answer: "Ismael",
+    hints: [
+      "DICA 1: Seu nascimento ocorreu antes do cumprimento de uma promessa especial.",
+      "DICA 2: Era filho de uma serva egípcia.",
+      "DICA 3: Cresceu em uma região desértica.",
+      "DICA 4: Era filho de Abraão.",
+      "DICA 5: Tornou-se ancestral de muitos povos. — Gênesis 21.",
+    ],
+  },
+  {
+    id: "agar",
+    answer: "Agar",
+    hints: [
+      "DICA 1: Servia em uma família que adorava Jeová.",
+      "DICA 2: Passou por momentos difíceis no deserto.",
+      "DICA 3: Recebeu ajuda quando parecia não haver esperança.",
+      "DICA 4: Foi mãe de Ismael.",
+      "DICA 5: Jeová demonstrou cuidado por ela em circunstâncias difíceis. — Gênesis 21.",
+    ],
+  },
+  {
+    id: "labao",
+    answer: "Labão",
+    hints: [
+      "DICA 1: Morava longe da Terra Prometida.",
+      "DICA 2: Era irmão de Rebeca.",
+      "DICA 3: Costumava agir visando seus próprios interesses.",
+      "DICA 4: Foi sogro de Jacó.",
+      "DICA 5: Sua história está ligada aos anos de serviço prestados por Jacó. — Gênesis 29.",
+    ],
+  },
+  {
+    id: "potifar",
+    answer: "Potifar",
+    hints: [
+      "DICA 1: Servia a uma potência mundial da antiguidade.",
+      "DICA 2: Comprou um jovem hebreu como escravo.",
+      "DICA 3: Confiou grandes responsabilidades a esse servo.",
+      "DICA 4: Era oficial de Faraó.",
+      "DICA 5: Sua história está ligada aos primeiros anos de José no Egito. — Gênesis 39.",
+    ],
+  },
+  {
+    id: "farao",
+    answer: "Faraó",
+    hints: [
+      "DICA 1: Governava uma das maiores potências da antiguidade.",
+      "DICA 2: Presenciou acontecimentos extraordinários.",
+      "DICA 3: Recusou repetidas vezes obedecer a Jeová.",
+      "DICA 4: Enfrentou as Dez Pragas.",
+      "DICA 5: Perseguiu os israelitas após sua saída do Egito. — Êxodo 14.",
+    ],
+  },
+  {
+    id: "balaque",
+    answer: "Balaque",
+    hints: [
+      "DICA 1: Temia o crescimento do povo de Israel.",
+      "DICA 2: Procurou ajuda espiritual fora da adoração verdadeira.",
+      "DICA 3: Prometeu recompensas valiosas.",
+      "DICA 4: Era rei de Moabe.",
+      "DICA 5: Tentou fazer com que Israel fosse amaldiçoado. — Números 22.",
+    ],
+  },
+  {
+    id: "balaao",
+    answer: "Balaão",
+    hints: [
+      "DICA 1: Era conhecido por suas declarações e previsões.",
+      "DICA 2: Recebeu instruções claras de Jeová.",
+      "DICA 3: Demonstrou amor ao ganho material.",
+      "DICA 4: Teve uma conversa incomum durante uma viagem.",
+      "DICA 5: Ficou conhecido pelo episódio envolvendo uma jumenta. — Números 22.",
+    ],
+  },
+  {
+    id: "jabim",
+    answer: "Jabim",
+    hints: [
+      "DICA 1: Governava uma cidade importante de Canaã.",
+      "DICA 2: Oprimia Israel por meio de forte poder militar.",
+      "DICA 3: Tinha um comandante que usava muitos carros de guerra.",
+      "DICA 4: Seu domínio trouxe sofrimento ao povo de Jeová.",
+      "DICA 5: Foi rei de Canaã nos dias de Débora e Baraque. — Juízes 4.",
+    ],
+  },
+  {
+    id: "sisera",
+    answer: "Sísera",
+    hints: [
+      "DICA 1: Servia a um rei cananeu.",
+      "DICA 2: Confiava em sua força militar e em muitos carros de guerra.",
+      "DICA 3: Enfrentou Israel numa batalha em que Jeová agiu pelo seu povo.",
+      "DICA 4: Fugiu da batalha e procurou abrigo numa tenda.",
+      "DICA 5: Foi derrotado após a vitória de Israel nos dias de Débora. — Juízes 4.",
+    ],
+  },
+  {
+    id: "eglom",
+    answer: "Eglom",
+    hints: [
+      "DICA 1: Era rei de uma nação vizinha de Israel.",
+      "DICA 2: Dominou Israel por muitos anos.",
+      "DICA 3: Recebia tributo do povo oprimido.",
+      "DICA 4: Foi confrontado por um juiz escolhido por Jeová.",
+      "DICA 5: Sua história está ligada à coragem de Eúde. — Juízes 3.",
+    ],
+  },
+  {
+    id: "golias",
+    answer: "Golias",
+    hints: [
+      "DICA 1: Pertencia a um povo inimigo de Israel.",
+      "DICA 2: Tinha tamanho e força impressionantes.",
+      "DICA 3: Desafiou o exército de Israel por muitos dias.",
+      "DICA 4: Subestimou um jovem pastor que confiava em Jeová.",
+      "DICA 5: Foi derrotado por Davi. — 1 Samuel 17.",
+    ],
+  },
+  {
+    id: "dalila",
+    answer: "Dalila",
+    hints: [
+      "DICA 1: Recebeu ofertas valiosas de governantes filisteus.",
+      "DICA 2: Demonstrou interesse por um segredo especial.",
+      "DICA 3: Insistiu repetidamente até conseguir respostas.",
+      "DICA 4: Esteve ligada à queda de um juiz de Israel.",
+      "DICA 5: Descobriu a origem da força de Sansão. — Juízes 16.",
+    ],
+  },
+  {
+    id: "aquis",
+    answer: "Aquis",
+    hints: [
+      "DICA 1: Era governante de uma cidade filisteia.",
+      "DICA 2: Teve contato com Davi em um período de perigo.",
+      "DICA 3: Recebeu Davi quando ele fugia de Saul.",
+      "DICA 4: Permitiu que Davi morasse em território filisteu.",
+      "DICA 5: Foi rei de Gate nos dias de Davi. — 1 Samuel 21.",
+    ],
+  },
+  {
+    id: "doegue",
+    answer: "Doegue",
+    hints: [
+      "DICA 1: Era estrangeiro e servia junto aos homens de Saul.",
+      "DICA 2: Presenciou uma situação envolvendo Davi e sacerdotes.",
+      "DICA 3: Levou informações que causaram grande tragédia.",
+      "DICA 4: Participou de uma ação violenta contra servos de Jeová.",
+      "DICA 5: Sua história está ligada à morte dos sacerdotes de Nobe. — 1 Samuel 22.",
+    ],
+  },
+  {
+    id: "nabal",
+    answer: "Nabal",
+    hints: [
+      "DICA 1: Era muito rico, mas não demonstrava bom senso.",
+      "DICA 2: Recebeu um pedido justo de homens que haviam protegido seus bens.",
+      "DICA 3: Respondeu de modo grosseiro e provocador.",
+      "DICA 4: Sua esposa agiu com sabedoria para evitar derramamento de sangue.",
+      "DICA 5: Sua história mostra o contraste entre insensatez e discernimento. — 1 Samuel 25.",
+    ],
+  },
+  {
+    id: "absalao",
+    answer: "Absalão",
+    hints: [
+      "DICA 1: Era membro da família real de Israel.",
+      "DICA 2: Chamava atenção por sua aparência.",
+      "DICA 3: Conquistou a simpatia de muitas pessoas.",
+      "DICA 4: Tentou tomar o trono de seu próprio pai.",
+      "DICA 5: Liderou uma rebelião contra Davi. — 2 Samuel 15.",
+    ],
+  },
+  {
+    id: "joabe",
+    answer: "Joabe",
+    hints: [
+      "DICA 1: Foi um importante comandante militar.",
+      "DICA 2: Participou de muitas batalhas em favor de Israel.",
+      "DICA 3: Era sobrinho de Davi.",
+      "DICA 4: Nem sempre seguiu as orientações que recebia.",
+      "DICA 5: Serviu como chefe do exército de Davi. — 2 Samuel.",
+    ],
+  },
+  {
+    id: "urias",
+    answer: "Urias",
+    hints: [
+      "DICA 1: Era um guerreiro estrangeiro ligado ao exército de Israel.",
+      "DICA 2: Demonstrou lealdade quando outros buscavam conforto.",
+      "DICA 3: Sua fidelidade contrastou com a conduta errada de um rei.",
+      "DICA 4: Foi colocado numa situação perigosa por ordem injusta.",
+      "DICA 5: Sua história está ligada ao pecado de Davi com Bate-Seba. — 2 Samuel 11.",
+    ],
+  },
+  {
+    id: "amnom",
+    answer: "Amnom",
+    hints: [
+      "DICA 1: Era membro da família real de Israel.",
+      "DICA 2: Permitiu que um desejo errado crescesse em seu coração.",
+      "DICA 3: Seguiu um conselho perverso de alguém próximo.",
+      "DICA 4: Cometeu uma grave maldade contra sua própria irmã.",
+      "DICA 5: Sua história mostra as tristes consequências de desejos errados. — 2 Samuel 13.",
+    ],
+  },
+  {
+    id: "adonias",
+    answer: "Adonias",
+    hints: [
+      "DICA 1: Era filho de um rei de Israel.",
+      "DICA 2: Desejou uma posição que Jeová não havia designado para ele.",
+      "DICA 3: Reuniu apoio para tentar alcançar seus próprios objetivos.",
+      "DICA 4: Tentou se declarar rei antes da decisão correta ser confirmada.",
+      "DICA 5: Sua ambição entrou em conflito com a escolha de Jeová para o trono. — 1 Reis 1.",
+    ],
+  },
+  {
+    id: "atalia",
+    answer: "Atalia",
+    hints: [
+      "DICA 1: Pertencia a uma família marcada pela má influência espiritual.",
+      "DICA 2: Procurou manter poder por meio de ações cruéis.",
+      "DICA 3: Quase eliminou a linhagem real de Judá.",
+      "DICA 4: Governou de modo contrário à adoração verdadeira.",
+      "DICA 5: Sua história está ligada à preservação do menino Jeoás. — 2 Reis 11.",
+    ],
+  },
+  {
+    id: "manasses",
+    answer: "Manassés",
+    hints: [
+      "DICA 1: Começou a governar ainda muito jovem.",
+      "DICA 2: Por muito tempo praticou coisas detestáveis aos olhos de Jeová.",
+      "DICA 3: Levou Judá a se afastar da adoração verdadeira.",
+      "DICA 4: Mais tarde se humilhou e buscou o favor de Jeová.",
+      "DICA 5: Sua vida mostra que o arrependimento sincero pode mudar uma história. — 2 Crônicas 33.",
+    ],
+  },
+  {
+    id: "uzias",
+    answer: "Uzias",
+    hints: [
+      "DICA 1: Tornou-se rei ainda jovem.",
+      "DICA 2: Enquanto buscou a Jeová, teve prosperidade.",
+      "DICA 3: Ficou conhecido por obras, organização e força militar.",
+      "DICA 4: Mais tarde o orgulho o levou a agir de modo impróprio.",
+      "DICA 5: Foi disciplinado por tentar exercer uma função que não lhe pertencia. — 2 Crônicas 26.",
+    ],
+  },
+  {
+    id: "senaqueribe",
+    answer: "Senaqueribe",
+    hints: [
+      "DICA 1: Governava uma das maiores potências mundiais de sua época.",
+      "DICA 2: Conquistou diversas cidades e nações.",
+      "DICA 3: Acreditava que ninguém poderia resistir ao seu poder.",
+      "DICA 4: Ameaçou Jerusalém durante o reinado de Ezequias.",
+      "DICA 5: Desafiou a confiança do povo de Jeová. — 2 Reis 18.",
+    ],
+  },
+  {
+    id: "rabsaque",
+    answer: "Rabsaqué",
+    hints: [
+      "DICA 1: Servia a um poderoso rei estrangeiro.",
+      "DICA 2: Foi enviado para transmitir uma mensagem intimidadora.",
+      "DICA 3: Tentou enfraquecer a confiança dos israelitas.",
+      "DICA 4: Fez discursos públicos diante dos muros de Jerusalém.",
+      "DICA 5: Procurou convencer o povo a não confiar em Jeová. — 2 Reis 18.",
+    ],
+  },
+  {
+    id: "tiglate_pileser",
+    answer: "Tigláte-Pileser",
+    hints: [
+      "DICA 1: Foi rei de uma grande potência militar.",
+      "DICA 2: Expandiu seu império por meio de conquistas.",
+      "DICA 3: Teve contato com reis de Israel e Judá.",
+      "DICA 4: Recebeu tributos de governantes israelitas.",
+      "DICA 5: É mencionado em relatos relacionados ao domínio assírio. — 2 Reis 15.",
+    ],
+  },
+  {
+    id: "salmaneser",
+    answer: "Salmaneser",
+    hints: [
+      "DICA 1: Governou o Império Assírio.",
+      "DICA 2: Continuou campanhas iniciadas por reis anteriores.",
+      "DICA 3: Cercou uma importante cidade israelita.",
+      "DICA 4: Seu nome está ligado ao fim do reino de Israel.",
+      "DICA 5: Participou dos acontecimentos relacionados à queda de Samaria. — 2 Reis 17.",
+    ],
+  },
+  {
+    id: "esar_hadom",
+    answer: "Esar-Hadom",
+    hints: [
+      "DICA 1: Pertenceu à linhagem de reis assírios.",
+      "DICA 2: Assumiu o poder após a morte de seu pai.",
+      "DICA 3: Governou uma vasta região.",
+      "DICA 4: É citado em registros relacionados ao povo de Deus.",
+      "DICA 5: Foi sucessor de Senaqueribe. — 2 Reis 19.",
+    ],
+  },
+  {
+    id: "nabonido",
+    answer: "Nabonido",
+    hints: [
+      "DICA 1: Governou a Babilônia em seus últimos anos de poder.",
+      "DICA 2: Passava longos períodos longe da capital.",
+      "DICA 3: Seu reinado ocorreu pouco antes da queda do império.",
+      "DICA 4: Era pai de um governante mencionado nas Escrituras.",
+      "DICA 5: Viveu nos últimos dias da Babilônia como potência mundial. — Daniel 5.",
+    ],
+  },
+  {
+    id: "arioque",
+    answer: "Arioque",
+    hints: [
+      "DICA 1: Servia ao governo de uma potência mundial antiga.",
+      "DICA 2: Recebeu uma missão envolvendo homens sábios.",
+      "DICA 3: Teve contato direto com Daniel.",
+      "DICA 4: Ocupava uma posição de autoridade.",
+      "DICA 5: Participou dos acontecimentos ligados ao sonho de Nabucodonosor. — Daniel 2.",
+    ],
+  },
+  {
+    id: "assuero",
+    answer: "Assuero",
+    hints: [
+      "DICA 1: Governava um vasto império.",
+      "DICA 2: Realizou grandes banquetes.",
+      "DICA 3: Precisou escolher uma nova rainha.",
+      "DICA 4: Seu reinado foi marcado por acontecimentos que afetaram os judeus.",
+      "DICA 5: Governava quando Ester se tornou rainha.",
+    ],
+  },
+  {
+    id: "hama",
+    answer: "Hamã",
+    hints: [
+      "DICA 1: Ocupava uma posição elevada no governo.",
+      "DICA 2: Esperava receber honra de todos ao seu redor.",
+      "DICA 3: Ficou furioso por causa da atitude de um judeu.",
+      "DICA 4: Planejou eliminar o povo de Deus.",
+      "DICA 5: Tornou-se inimigo de Mordecai.",
+    ],
+  },
+  {
+    id: "vasti",
+    answer: "Vasti",
+    hints: [
+      "DICA 1: Ocupava uma posição de destaque em um império poderoso.",
+      "DICA 2: Foi convidada para comparecer diante de convidados importantes.",
+      "DICA 3: Tomou uma decisão que gerou grande repercussão.",
+      "DICA 4: Era rainha antes de Ester.",
+      "DICA 5: Sua posição foi dada a outra mulher. — Ester 1.",
+    ],
+  },
+  {
+    id: "dario",
+    answer: "Dario",
+    hints: [
+      "DICA 1: Governou após a queda de uma potência mundial.",
+      "DICA 2: Organizou seu reino com diversos administradores.",
+      "DICA 3: Foi influenciado por homens invejosos.",
+      "DICA 4: Assinou uma lei que afetou um servo fiel de Jeová.",
+      "DICA 5: Viveu os acontecimentos relacionados à cova dos leões. — Daniel 6.",
+    ],
+  },
+  {
+    id: "ciro",
+    answer: "Ciro",
+    hints: [
+      "DICA 1: Foi um governante estrangeiro mencionado em profecias.",
+      "DICA 2: Recebeu destaque séculos antes de nascer.",
+      "DICA 3: Conquistou uma grande potência mundial.",
+      "DICA 4: Permitiu que os judeus retornassem à sua terra.",
+      "DICA 5: Foi usado por Jeová para cumprir profecias. — Esdras 1.",
+    ],
+  },
+  {
+    id: "artaxerxes",
+    answer: "Artaxerxes",
+    hints: [
+      "DICA 1: Governou uma potência mundial ligada aos judeus no período pós-exílio.",
+      "DICA 2: Recebeu pedidos relacionados à cidade de Jerusalém.",
+      "DICA 3: Suas decisões favoreceram obras importantes para o povo de Deus.",
+      "DICA 4: Teve contato com servos de Jeová que viviam sob domínio persa.",
+      "DICA 5: Sua autorização ajudou Neemias a reconstruir os muros de Jerusalém. — Neemias 2.",
+    ],
+  },
+  {
+    id: "herodes_antipas",
+    answer: "Herodes Antipas",
+    hints: [
+      "DICA 1: Era governante na época do ministério de Jesus.",
+      "DICA 2: Gostava de ouvir um certo pregador.",
+      "DICA 3: Tomou uma decisão influenciado por outras pessoas.",
+      "DICA 4: Ordenou a morte de João Batista.",
+      "DICA 5: Também teve contato com Jesus antes de sua execução. — Lucas 23.",
+    ],
+  },
+  {
+    id: "anas",
+    answer: "Anás",
+    hints: [
+      "DICA 1: Pertencia a uma influente família sacerdotal.",
+      "DICA 2: Mantinha forte influência religiosa.",
+      "DICA 3: Teve participação nos acontecimentos envolvendo Jesus.",
+      "DICA 4: Estava ligado ao sumo sacerdócio judaico.",
+      "DICA 5: Foi uma das autoridades religiosas que interrogaram Jesus. — João 18.",
+    ],
+  },
+  {
+    id: "naama",
+    answer: "Naamã",
+    hints: [
+      "DICA 1: Ocupava uma posição importante em um exército estrangeiro.",
+      "DICA 2: Era respeitado por suas conquistas militares.",
+      "DICA 3: Sofria de uma doença que ninguém conseguia curar.",
+      "DICA 4: Recebeu uma orientação simples de um profeta de Jeová.",
+      "DICA 5: Foi curado após demonstrar obediência. — 2 Reis 5.",
+    ],
+  },
+  {
+    id: "drusila",
+    answer: "Drusila",
+    hints: [
+      "DICA 1: Pertencia a uma família governante conhecida nos dias dos apóstolos.",
+      "DICA 2: Estava ligada a uma autoridade romana.",
+      "DICA 3: Ouviu Paulo falar sobre assuntos sérios da fé cristã.",
+      "DICA 4: Esteve presente quando Paulo falou diante de Félix.",
+      "DICA 5: Sua história aparece no relato em que Paulo dá testemunho a um governador. — Atos 24.",
+    ],
+  },
+  {
+    id: "berenice",
+    answer: "Berenice",
+    hints: [
+      "DICA 1: Pertencia a uma família real ligada ao domínio romano.",
+      "DICA 2: Aparece em um relato envolvendo autoridades importantes.",
+      "DICA 3: Esteve presente quando Paulo fez sua defesa.",
+      "DICA 4: Acompanhou Agripa em uma audiência marcante.",
+      "DICA 5: Ouviu Paulo falar sobre sua fé diante de governantes. — Atos 25.",
+    ],
+  },
+  {
+    id: "ona",
+    answer: "Onã",
+    hints: [
+      "DICA 1: Pertencia à família de Judá.",
+      "DICA 2: Recebeu uma responsabilidade familiar importante.",
+      "DICA 3: Agiu de forma egoísta e desrespeitosa.",
+      "DICA 4: Sua conduta foi desaprovada por Jeová.",
+      "DICA 5: Sua história está ligada à família de Judá e Tamar. — Gênesis 38.",
+    ],
+  },
+  {
+    id: "zera",
+    answer: "Zera",
+    hints: [
+      "DICA 1: Seu nascimento ocorreu em circunstâncias incomuns.",
+      "DICA 2: Era descendente de Judá.",
+      "DICA 3: Tinha ligação com a família de Tamar.",
+      "DICA 4: Foi irmão gêmeo de Perez.",
+      "DICA 5: Sua história aparece no relato da família de Judá. — Gênesis 38.",
+    ],
+  },
+  {
+    id: "perez",
+    answer: "Perez",
+    hints: [
+      "DICA 1: Seu nascimento envolveu uma situação incomum.",
+      "DICA 2: Era descendente de Judá.",
+      "DICA 3: Tornou-se parte de uma linhagem importante.",
+      "DICA 4: Foi irmão gêmeo de Zera.",
+      "DICA 5: Seu nome aparece na linhagem que leva ao Messias. — Mateus 1.",
+    ],
+  },
+  {
+    id: "simao_cireneu",
+    answer: "Simão Cireneu",
+    hints: [
+      "DICA 1: Veio de uma região fora da Judeia.",
+      "DICA 2: Estava em Jerusalém em um dia muito marcante.",
+      "DICA 3: Foi abordado por soldados romanos.",
+      "DICA 4: Recebeu uma tarefa inesperada.",
+      "DICA 5: Ajudou a carregar a estaca de tortura de Jesus. — Lucas 23.",
     ],
   },
 ];
+
 let state = getInitialState();
 let currentRotation = 0;
 let spinning = false;
@@ -2403,8 +2502,6 @@ const winnerOverlay = $("winnerOverlay");
 const winnerText = $("winnerText");
 const winnerName = $("winnerName");
 const newGameTopBtn = $("newGameTopBtn");
-const soundToggleBtn = $("soundToggleBtn");
-const progressLabel = $("progressLabel");
 
 function getInitialState() {
   return {
@@ -2414,6 +2511,7 @@ function getInitialState() {
     currentQuestion: null,
     currentSegment: null,
     revealedHints: 0,
+    usedQuestionIds: [],
     lastQuestionId: null,
     lastRevealedAnswer: null,
     answerVisibleAfterRound: false,
@@ -2432,43 +2530,14 @@ function uid() {
   return "p-" + Math.random().toString(36).slice(2) + Date.now();
 }
 
-/* ==========================================================================
-   PERSISTÊNCIA (com proteção contra falhas de localStorage: modo anônimo,
-   navegadores antigos, ou armazenamento cheio não devem quebrar o jogo).
-   ========================================================================== */
-function safeGetItem(key) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function safeSetItem(key, value) {
-  try {
-    localStorage.setItem(key, value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function safeRemoveItem(key) {
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // Nada a fazer: se não foi possível gravar, também não há o que remover.
-  }
-}
-
 function saveGame() {
   if (state.screen === "game" || state.participants.length > 0) {
-    safeSetItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 }
 
 function loadGame() {
-  const saved = safeGetItem(STORAGE_KEY);
+  const saved = localStorage.getItem(STORAGE_KEY);
   if (!saved) return false;
 
   try {
@@ -2480,7 +2549,7 @@ function loadGame() {
     renderAll();
     return true;
   } catch {
-    safeRemoveItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
     return false;
   }
 }
@@ -2492,6 +2561,9 @@ function normalizeLoadedState(savedState) {
     participants: Array.isArray(savedState.participants)
       ? savedState.participants
       : [],
+    usedQuestionIds: Array.isArray(savedState.usedQuestionIds)
+      ? savedState.usedQuestionIds
+      : [],
     roundStatus: savedState.winner
       ? "finished"
       : savedState.roundStatus || "idle",
@@ -2499,35 +2571,7 @@ function normalizeLoadedState(savedState) {
 }
 
 function clearSave() {
-  safeRemoveItem(STORAGE_KEY);
-}
-
-/* ==========================================================================
-   PERSONAGENS JÁ USADOS (separado do estado da partida de propósito).
-   Isso é o que garante que os personagens NUNCA se repitam entre partidas
-   diferentes — só quando os 200 já tiverem aparecido é que o ciclo reinicia.
-   ========================================================================== */
-function loadUsedCharacters() {
-  const raw = safeGetItem(USED_CHARACTERS_KEY);
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveUsedCharacters(ids) {
-  safeSetItem(USED_CHARACTERS_KEY, JSON.stringify(ids));
-}
-
-function markCharacterUsed(id) {
-  const used = loadUsedCharacters();
-  if (!used.includes(id)) {
-    used.push(id);
-    saveUsedCharacters(used);
-  }
+  localStorage.removeItem(STORAGE_KEY);
 }
 
 function showMessage(text) {
@@ -2544,7 +2588,6 @@ function renderAll() {
   renderRanking();
   renderRoundInfo();
   renderQuestionPanel();
-  renderProgress();
   saveGame();
 }
 
@@ -2564,13 +2607,6 @@ function renderTargetCards() {
   });
 }
 
-function renderProgress() {
-  if (!progressLabel) return;
-  const used = loadUsedCharacters().length;
-  const total = QUESTION_BANK.length;
-  progressLabel.textContent = `${used}/${total} personagens revelados no ciclo`;
-}
-
 function renderSetupParticipants() {
   participantsSetupList.innerHTML = "";
 
@@ -2579,14 +2615,13 @@ function renderSetupParticipants() {
     item.className = "setup-person";
     item.innerHTML = `
       <strong>${index + 1}. ${escapeHtml(participant.name)}</strong>
-      <button class="remove-btn" type="button" aria-label="Remover ${escapeHtml(participant.name)}">remover</button>
+      <button class="remove-btn" type="button">remover</button>
     `;
 
     item.querySelector("button").addEventListener("click", () => {
       state.participants = state.participants.filter(
         (p) => p.id !== participant.id,
       );
-      SoundSystem.playClick();
       renderAll();
     });
 
@@ -2594,17 +2629,6 @@ function renderSetupParticipants() {
   });
 }
 
-/* ==========================================================================
-   ROLETA
-   Correção importante: os rótulos de texto ("Transferir Tesouro" e
-   "Recuperar Tesouro Perdido") não recebem mais tamanho/largura fixos em
-   pixels via JavaScript. Antes isso ignorava todo o CSS responsivo e fazia
-   esses dois rótulos ficarem do mesmo tamanho absoluto em qualquer tela —
-   gigantes e cortando uns aos outros no celular, e pequenos demais
-   perto da roleta grande na TV. Agora tudo é controlado só pelo CSS
-   (classes .wheel-number / .wheel-text com clamp()), que já escala
-   corretamente para qualquer tamanho de tela.
-   ========================================================================== */
 function renderWheel() {
   const items = WHEELS[state.target];
   const segmentAngle = 360 / items.length;
@@ -2623,17 +2647,26 @@ function renderWheel() {
 
   const wheelSize = wheel.clientWidth || 620;
   const radius = Math.max(0, wheelSize * 0.33);
+  
+items.forEach((item, index) => {
+  const label = document.createElement("div");
+  label.className = "wheel-label";
 
-  items.forEach((item, index) => {
-    const label = document.createElement("div");
-    label.className =
-      item.type === "points" ? "wheel-label wheel-number" : "wheel-label wheel-text";
+//----------------------------TAMANHO DA FONTE DA ROLETA-----------------------------------------
+  if (item.type === "points") {
+    label.classList.add("wheel-number");
+  } else {
+    label.classList.add("wheel-text");
+    label.style.fontSize = "18px";
+    label.style.width = "150px";
+    label.style.marginLeft = "-75px";
+  }
 
-    const angle = index * segmentAngle + segmentAngle / 2;
-    label.style.transform = `rotate(${angle}deg) translateY(-${radius}px) rotate(90deg)`;
-    label.textContent = item.label;
-    wheelLabels.appendChild(label);
-  });
+  const angle = index * segmentAngle + segmentAngle / 2;
+  label.style.transform = `rotate(${angle}deg) translateY(-${radius}px) rotate(90deg)`;
+  label.textContent = item.label;
+  wheelLabels.appendChild(label);
+});
 }
 
 function getSegmentColor(item, index) {
@@ -2714,8 +2747,7 @@ function renderQuestionPanel() {
             state.answerVisibleAfterRound
               ? `<div class="hint-card">
                   <small>Personagem revelado</small>
-                  <strong>${escapeHtml(state.lastRevealedAnswer)}</strong>
-                 </div>`
+<strong>${escapeHtml(state.lastRevealedAnswer)}</strong>                 </div>`
               : `<button id="revealAnswerBtn" class="secondary-btn full" type="button">
                    Revelar personagem
                  </button>`
@@ -2864,11 +2896,6 @@ function addParticipant() {
     return;
   }
 
-  if (name.length > 30) {
-    showMessage("Use um nome com até 30 caracteres.");
-    return;
-  }
-
   const exists = state.participants.some(
     (p) => p.name.toLowerCase() === name.toLowerCase(),
   );
@@ -2880,7 +2907,6 @@ function addParticipant() {
   state.participants.push({ id: uid(), name, score: 0 });
   participantInput.value = "";
   showMessage("");
-  SoundSystem.playClick();
   renderAll();
 }
 
@@ -2938,17 +2964,13 @@ function spinWheel(force = 1) {
   const finalRotation = currentRotation + spins * 360 + correction;
 
   currentRotation = finalRotation;
-  wheel.classList.add("spinning");
   wheel.style.transition = "transform 3.8s cubic-bezier(.12,.78,.08,1)";
   wheel.style.transform = `rotate(${currentRotation}deg)`;
   state.message = "A roleta está girando...";
   renderRoundInfo();
 
-  SoundSystem.playSpin(3800);
-
   setTimeout(() => {
     spinning = false;
-    wheel.classList.remove("spinning");
     handleSegment(selectedSegment);
   }, 3900);
 }
@@ -2977,7 +2999,6 @@ function handleSegment(segment) {
     state.revealedHints = 1;
     state.roundStatus = "question";
     state.message = `Rodada especial: quem acertar recupera ${recoverValue} joias do Tesouro Perdido.`;
-    SoundSystem.playHint();
     renderAll();
     return;
   }
@@ -2991,28 +3012,17 @@ function handleSegment(segment) {
     segment.type === "transfer"
       ? "Rodada especial: Transferir Tesouro."
       : `Rodada valendo ${segment.value} joias.`;
-  SoundSystem.playHint();
   renderAll();
 }
 
-/* ==========================================================================
-   Sorteio de personagem: agora consulta a lista PERSISTENTE de personagens
-   já usados (localStorage), não mais uma lista que era zerada a cada
-   "Novo Jogo". Isso é o que garante que os 200 personagens só se repetem
-   depois que TODOS já apareceram, mesmo em partidas diferentes.
-   ========================================================================== */
 function pickQuestion() {
-  const used = loadUsedCharacters();
-
-  let available = QUESTION_BANK.filter(
-    (q) => !used.includes(q.id) && q.id !== state.lastQuestionId,
-  );
+  let available = QUESTION_BANK.filter((q) => {
+    return (
+      !state.usedQuestionIds.includes(q.id) && q.id !== state.lastQuestionId
+    );
+  });
 
   if (available.length === 0) {
-    // Ciclo completo: todos os personagens já apareceram ao menos uma vez.
-    // Reinicia a lista de usados e recomeça um novo ciclo.
-    saveUsedCharacters([]);
-    state.message = "✨ Todos os personagens já apareceram! Um novo ciclo começou.";
     available = QUESTION_BANK.filter((q) => q.id !== state.lastQuestionId);
   }
 
@@ -3027,7 +3037,6 @@ function revealNextHint() {
   if (!state.currentQuestion) return;
   state.revealedHints = Math.min(5, state.revealedHints + 1);
   state.message = `Dica ${state.revealedHints} revelada.`;
-  SoundSystem.playHint();
   renderAll();
 }
 
@@ -3036,7 +3045,6 @@ function revealAnswer() {
     state.lastRevealedAnswer = state.currentQuestion.answer;
     state.answerVisibleAfterRound = true;
     state.message = `Resposta: ${state.currentQuestion.answer}`;
-    SoundSystem.playReveal();
     renderAll();
     return;
   }
@@ -3044,7 +3052,6 @@ function revealAnswer() {
   if (state.lastRevealedAnswer) {
     state.answerVisibleAfterRound = true;
     state.message = `Resposta: ${state.lastRevealedAnswer}`;
-    SoundSystem.playReveal();
     renderAll();
     return;
   }
@@ -3053,12 +3060,14 @@ function revealAnswer() {
 function repeatedQuestion() {
   if (!state.currentSegment) return;
 
-  const used = loadUsedCharacters();
   const oldId = state.currentQuestion ? state.currentQuestion.id : null;
-
-  let available = QUESTION_BANK.filter(
-    (q) => q.id !== oldId && q.id !== state.lastQuestionId && !used.includes(q.id),
-  );
+  let available = QUESTION_BANK.filter((q) => {
+    return (
+      q.id !== oldId &&
+      q.id !== state.lastQuestionId &&
+      !state.usedQuestionIds.includes(q.id)
+    );
+  });
 
   if (available.length === 0) {
     available = QUESTION_BANK.filter((q) => q.id !== oldId);
@@ -3074,7 +3083,6 @@ function repeatedQuestion() {
   state.lastRevealedAnswer = null;
   state.answerVisibleAfterRound = false;
   state.message = "Pergunta trocada. O valor da rodada foi mantido.";
-  SoundSystem.playClick();
   renderAll();
 }
 
@@ -3092,7 +3100,6 @@ function awardTo(participantId) {
     state.transferWinnerId = participantId;
     state.roundStatus = "transfer";
     state.message = `Escolha um participante para Transferir Tesouro para ${participant.name}.`;
-    SoundSystem.playTransfer();
     renderAll();
     return;
   }
@@ -3107,7 +3114,6 @@ function awardTo(participantId) {
   const participantName = participant.name;
   finishQuestion();
   state.message = `${participantName} recebeu ${value} joias.`;
-  SoundSystem.playCorrect();
   animateGemFly();
   checkWinner();
   renderAll();
@@ -3142,7 +3148,6 @@ function transferFrom(targetId) {
       ? `${amount} joias foram transferidas de ${targetName} para ${receiverName}.`
       : `${targetName} não tinha joias para transferir.`;
 
-  SoundSystem.playCorrect();
   animateGemFly();
   checkWinner();
   renderAll();
@@ -3169,13 +3174,14 @@ function nobodyGotIt() {
       ? `${added} joias foram para o Tesouro Perdido. Você ainda pode revelar o personagem.`
       : "Rodada encerrada. Você ainda pode revelar o personagem.";
 
-  SoundSystem.playNothing();
   renderAll();
 }
 
 function finishQuestion() {
   if (state.currentQuestion) {
-    markCharacterUsed(state.currentQuestion.id);
+    if (!state.usedQuestionIds.includes(state.currentQuestion.id)) {
+      state.usedQuestionIds.push(state.currentQuestion.id);
+    }
     state.lastQuestionId = state.currentQuestion.id;
   }
 
@@ -3195,7 +3201,6 @@ function checkWinner() {
   winnerName.textContent = winner.name;
   winnerText.textContent = `Você completou o baú de tesouros com ${winner.score} joias!`;
   winnerOverlay.classList.remove("hidden");
-  SoundSystem.playWin();
   createConfetti();
 }
 
@@ -3204,9 +3209,6 @@ function getRanking() {
 }
 
 function newGame() {
-  // Importante: NÃO apagamos a lista de personagens já usados aqui.
-  // Ela só é reiniciada dentro de pickQuestion(), quando o ciclo de 200
-  // personagens se esgota. "Novo jogo" reinicia só o placar da partida.
   state = getInitialState();
   currentRotation = 0;
   spinning = false;
@@ -3247,7 +3249,6 @@ function animateGemFly() {
 
 function createConfetti() {
   const confettiBox = document.querySelector(".confetti");
-  if (!confettiBox) return;
   confettiBox.innerHTML = "";
 
   const colors = ["#f0cb74", "#5eead4", "#ffffff", "#2563eb", "#ffd76a"];
@@ -3271,18 +3272,9 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
-function updateSoundButton() {
-  if (!soundToggleBtn) return;
-  const on = SoundSystem.isEnabled();
-  soundToggleBtn.textContent = on ? "🔊" : "🔇";
-  soundToggleBtn.setAttribute("aria-label", on ? "Desativar som" : "Ativar som");
-  soundToggleBtn.classList.toggle("muted", !on);
-}
-
 document.querySelectorAll(".target-card").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.target = Number(btn.dataset.target);
-    SoundSystem.playClick();
     renderAll();
   });
 });
@@ -3309,14 +3301,6 @@ $("resumeBtn").addEventListener("click", () => {
 });
 
 $("discardSaveBtn").addEventListener("click", newGame);
-
-if (soundToggleBtn) {
-  soundToggleBtn.addEventListener("click", () => {
-    SoundSystem.toggle();
-    updateSoundButton();
-    SoundSystem.playClick();
-  });
-}
 
 wheel.addEventListener("pointerdown", (event) => {
   if (event.target.id === "spinBtn") return;
@@ -3352,10 +3336,9 @@ window.addEventListener("resize", () => {
 });
 
 window.addEventListener("load", () => {
-  if (safeGetItem(STORAGE_KEY)) {
+  if (localStorage.getItem(STORAGE_KEY)) {
     resumeBox.classList.remove("hidden");
   }
 
-  updateSoundButton();
   renderAll();
 });
